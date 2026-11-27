@@ -1,0 +1,2910 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ระบบเช็คอินและทำแบบสอบถาม</title>
+
+    <!-- 🆕 (27 พ.ย.) ไอคอนแอป CHABAA + ติดตั้งเป็นแอปบนหน้าจอโฮม (ใช้ได้เมื่อเปิดจาก GitHub Pages) -->
+    <link rel="manifest" href="manifest.webmanifest">
+    <link rel="icon" type="image/png" href="icons/icon-192.png">
+    <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+    <meta name="theme-color" content="#2877BA">
+    <meta name="mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="apple-mobile-web-app-title" content="CHABAA">
+    <meta name="apple-mobile-web-app-status-bar-style" content="default">
+
+    <script>
+    // =============================================================================================
+    // 🆕 (27 พ.ย.) ตั้งค่าเมื่อเปิดหน้าเว็บจาก GitHub Pages
+    //    วาง URL เว็บแอป Apps Script (Deploy → Web app → ลงท้าย /exec) ระหว่างเครื่องหมายคำพูดด้านล่าง
+    //    ถ้าเปิดผ่านลิงก์ Apps Script เดิม ระบบใช้ google.script.run ตามปกติ ไม่ต้องตั้งอะไร
+    // =============================================================================================
+    const CHABAA_API_URL = "PASTE_YOUR_APPS_SCRIPT_EXEC_URL_HERE";
+
+    (function installApiShim() {
+        const insideAppsScript = /googleusercontent\.com$/.test(location.hostname) ||
+            (window.google && window.google.script && window.google.script.run);
+        if (insideAppsScript) return;
+
+        function callServer(fn, args) {
+            if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec$/.test(CHABAA_API_URL)) {
+                return Promise.reject(new Error("ยังไม่ได้ตั้งค่า CHABAA_API_URL ใน index.html (ดู README)"));
+            }
+            return fetch(CHABAA_API_URL, {
+                method: "POST",
+                headers: { "Content-Type": "text/plain;charset=utf-8" },  // text/plain = ไม่ต้องขอ CORS preflight
+                body: JSON.stringify({ fn: fn, args: args }),
+                redirect: "follow"
+            }).then(function (res) {
+                if (!res.ok) throw new Error("เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ (HTTP " + res.status + ")");
+                return res.json();
+            }).then(function (j) {
+                if (!j || j.ok !== true) throw new Error((j && j.error) || "เซิร์ฟเวอร์ตอบกลับไม่ถูกต้อง");
+                return j.result;
+            });
+        }
+
+        function makeRunner() {
+            let onOk = null, onFail = null, userObj;
+            const runner = new Proxy({}, {
+                get: function (_, key) {
+                    if (key === "withSuccessHandler") return function (f) { onOk = f; return runner; };
+                    if (key === "withFailureHandler") return function (f) { onFail = f; return runner; };
+                    if (key === "withUserObject") return function (o) { userObj = o; return runner; };
+                    return function () {
+                        const args = Array.prototype.slice.call(arguments);
+                        callServer(String(key), args).then(function (v) {
+                            if (onOk) onOk(v, userObj);
+                        }).catch(function (err) {
+                            if (onFail) onFail(err instanceof Error ? err : new Error(String(err)), userObj);
+                            else console.error(err);
+                        });
+                    };
+                }
+            });
+            return runner;
+        }
+
+        window.google = window.google || {};
+        window.google.script = { get run() { return makeRunner(); } };
+    })();
+    </script>
+    <style>
+        .header-bar {
+            background-color: #2877BA;
+            color: white;
+            padding: 15px 20px;
+            font-size: 30px;
+            font-weight: bold;
+            text-align: left;
+            position: sticky;
+            top: 0;
+            z-index: 1000;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.1);
+        }
+
+        /* ===========================
+   CHABAA PREMIUM THEME
+=========================== */
+
+html,body{
+    margin:0;
+    padding:0;
+    min-height:100%;
+    font-family:'Segoe UI',Tahoma,Geneva,Verdana,sans-serif;
+    color:#333;
+
+    /* Premium Blue Gradient */
+    background:
+        radial-gradient(circle at top right,rgba(0,123,255,.25),transparent 35%),
+        radial-gradient(circle at bottom left,rgba(0,174,255,.18),transparent 40%),
+        linear-gradient(135deg,#001C48 0%,#003C88 45%,#005EB8 100%);
+
+    background-attachment:fixed;
+    overflow-x:hidden;
+}
+
+/* ฟองน้ำ */
+body::before{
+    content:'';
+    position:fixed;
+    inset:0;
+    pointer-events:none;
+    background-image:
+        radial-gradient(circle,rgba(255,255,255,.18) 2px,transparent 3px),
+        radial-gradient(circle,rgba(255,255,255,.10) 4px,transparent 5px),
+        radial-gradient(circle,rgba(255,255,255,.08) 6px,transparent 7px);
+    background-size:160px 160px,260px 260px,340px 340px;
+    animation:bubbles 35s linear infinite;
+    opacity:.5;
+}
+
+@keyframes bubbles{
+    from{transform:translateY(0);}
+    to{transform:translateY(-250px);}
+}
+
+/* Header */
+
+.header-bar{
+    background:linear-gradient(90deg,#004C97,#006EDB);
+    color:#fff;
+    font-size:34px;
+    font-weight:700;
+    padding:18px 28px;
+    box-shadow:0 8px 25px rgba(0,0,0,.25);
+    border-bottom:1px solid rgba(255,255,255,.2);
+}
+
+/* Card */
+
+.container{
+    max-width:650px;
+    margin:35px auto;
+    padding:30px;
+
+    background:rgba(255,255,255,.94);
+
+    backdrop-filter:blur(16px);
+    -webkit-backdrop-filter:blur(16px);
+
+    border-radius:28px;
+
+    border:1px solid rgba(255,255,255,.35);
+
+    box-shadow:
+        0 25px 70px rgba(0,0,0,.30),
+        inset 0 1px 0 rgba(255,255,255,.5);
+}
+
+/* หัวข้อ */
+
+h2,h3{
+    color:#004C97;
+    border-bottom:3px solid #0078D7;
+    padding-bottom:8px;
+}
+
+/* กล่องข้อมูล */
+
+.info-box{
+    background:linear-gradient(135deg,#F4FAFF,#EAF5FF);
+    border-left:6px solid #0078D7;
+    border-radius:12px;
+}
+
+/* Question */
+
+.question-block{
+    background:#ffffff;
+    border-radius:14px;
+    border:1px solid #E4EEF9;
+    box-shadow:0 5px 18px rgba(0,0,0,.05);
+}
+
+/* Button */
+
+button,
+.btn-upload{
+
+    background:linear-gradient(90deg,#005EB8,#007BFF);
+
+    border:none;
+
+    border-radius:12px;
+
+    transition:.25s;
+
+    box-shadow:0 8px 20px rgba(0,94,184,.25);
+}
+
+button:hover,
+.btn-upload:hover{
+
+    transform:translateY(-2px);
+
+    box-shadow:0 12px 25px rgba(0,94,184,.35);
+}
+
+/* Input */
+
+input,
+select{
+
+    border-radius:10px;
+
+    border:1px solid #C8D8EA;
+
+    transition:.2s;
+}
+
+input:focus,
+select:focus{
+
+    outline:none;
+
+    border-color:#007BFF;
+
+    box-shadow:0 0 0 4px rgba(0,123,255,.18);
+}
+
+/* รูป */
+
+.captured-img{
+
+    border-radius:12px;
+
+    border:3px solid #007BFF;
+
+    box-shadow:0 10px 25px rgba(0,0,0,.15);
+    cursor: pointer;
+    transition: transform 0.2s ease;
+}
+.captured-img:hover {
+    transform: scale(1.02);
+}
+        h2, h3 { color: #2c3e50; border-bottom: 2px solid #3498db; padding-bottom: 8px; }
+        .page { display: none; }
+        .active { display: block; }
+        .form-group { margin-bottom: 15px; }
+        label { display: block; margin-bottom: 5px; font-weight: bold; }
+        input[type="text"], input[type="password"], select { width: 100%; padding: 10px; border: 1px solid #ccc; border-radius: 6px; box-sizing: border-box; }
+        button { background-color: #3498db; color: white; border: none; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-size: 16px; width: 100%; margin-top: 10px; }
+
+        /* ===========================
+   PIN LOGIN (แทนที่ฟอร์ม User/Password เดิม)
+=========================== */
+        .pin-hint { text-align: center; color: #004C97; font-weight: 600; margin: 0 0 20px; font-size: 16px; }
+        .pin-dots { display: flex; justify-content: center; gap: 18px; margin: 0 0 30px; }
+        .pin-dot { width: 18px; height: 18px; border-radius: 50%; border: 2px solid #0078D7; background: transparent; transition: all .15s ease; }
+        .pin-dot.filled { background: #0078D7; box-shadow: 0 0 8px rgba(0,120,215,.6); }
+        .pin-dot.error { border-color: #e74c3c; background: #e74c3c; box-shadow: 0 0 8px rgba(231,76,60,.6); }
+        .pin-dots.shake { animation: pinShake .4s; }
+        @keyframes pinShake {
+            10%, 90% { transform: translateX(-2px); }
+            20%, 80% { transform: translateX(4px); }
+            30%, 50%, 70% { transform: translateX(-8px); }
+            40%, 60% { transform: translateX(8px); }
+        }
+        .pin-keypad { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; max-width: 260px; margin: 0 auto; }
+        .pin-key { aspect-ratio: 1 / 1; width: 100%; margin: 0; padding: 0; border-radius: 50%; border: 1px solid rgba(0,76,151,.2); background: #fff; color: #004C97; font-size: 22px; font-weight: 600; cursor: pointer; box-shadow: 0 2px 8px rgba(0,0,0,.08); transition: all .12s ease; }
+        .pin-key:active { background: #0078D7; color: #fff; transform: scale(.94); }
+        .pin-key:disabled { opacity: .5; cursor: default; }
+        .pin-key-empty { visibility: hidden; box-shadow: none; cursor: default; }
+        .pin-key-del { font-size: 18px; color: #e74c3c; }
+        .pin-status-msg { text-align: center; min-height: 20px; color: #e74c3c; font-weight: 600; margin: 18px 0 0; }
+        button:hover { background-color: #2980b9; }
+        .info-box { background-color: #e8f4f8; padding: 15px; border-radius: 6px; margin-bottom: 15px; border-left: 5px solid #3498db; }
+        .captured-img { width: 100%; max-width: 200px; border-radius: 8px; margin: 10px auto 0; display: none; border: 2px solid #2ecc71; }
+        #checkin-section { text-align: center; }
+        #checkin-section .checkin-action-row,
+        #checkin-section h3,
+        #checkin-section p,
+        #checkin-section #checkin-submit-btn { text-align: left; }
+        .question-block { background: #f9f9f9; padding: 15px; border-radius: 8px; margin-bottom: 15px; border: 1px solid #eee; }
+        .sub-question { margin-left: 20px; background: #fff; padding: 15px; border-left: 3px solid #e67e22; margin-top: 10px; border-radius: 0 6px 6px 0; }
+        .file-input { display: none; }
+        .btn-upload { background-color: #3498db; color: white; padding: 12px 20px; border-radius: 6px; cursor: pointer; font-size: 16px; width: 100%; display: block; text-align: center; box-sizing: border-box; margin-top: 10px; font-weight: bold; }
+        .btn-upload:hover { background-color: #2980b9; }
+        .checkin-action-row { display: flex; gap: 10px; margin-top: 10px; }
+        .checkin-action-row .btn-upload, .checkin-action-row button { flex: 1; width: auto; margin-top: 0; }
+        .checkin-action-row .btn-upload { display: flex; align-items: center; justify-content: center; }
+        #checkin-submit-btn { display: none; }
+        @media (max-width: 420px) { .checkin-action-row { gap: 8px; } .checkin-action-row .btn-upload, .checkin-action-row button { padding-left: 8px; padding-right: 8px; font-size: 14px; } }
+        
+        .toggle-container { display: flex; align-items: center; gap: 12px; margin: 15px 0; }
+        .toggle-label { font-size: 16px; font-weight: bold; color: #555; min-width: 50px; }
+        .switch { position: relative; display: inline-block; width: 60px; height: 30px; }
+        .switch input { opacity: 0; width: 0; height: 0; }
+        .slider { position: absolute; cursor: pointer; top: 0; left: 0; right: 0; bottom: 0; background-color: #ccc; transition: .3s; border-radius: 30px; }
+        .slider:before { position: absolute; content: ""; height: 22px; width: 22px; left: 4px; bottom: 4px; background-color: white; transition: .3s; border-radius: 50%; }
+        input:checked + .slider { background-color: #3498db; }
+        input:checked + .slider:before { transform: translateX(30px); }
+
+        .checkbox-item { margin-bottom: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+        .checkbox-item input[type="checkbox"] { transform: scale(1.2); cursor: pointer; }
+
+        /* 📌 แก้ไข CSS การซ่อน/แสดง Dropdown เมื่อติ๊ก Checkbox */
+        .checkbox-item select { display: none; }
+        .checkbox-item input[type="checkbox"]:checked ~ select { display: inline-block !important; }
+    
+#loadingPopup{position:fixed;inset:0;background:rgba(0,0,0,.45);display:none;align-items:center;justify-content:center;z-index:9999}
+#loadingPopup .box{background:#fff;padding:28px;border-radius:14px;text-align:center;min-width:260px}
+#loadingIcon{font-size:52px;animation:spin 1s linear infinite}
+@keyframes spin{100%{transform:rotate(360deg)}}
+#loadingTitle{font-size:22px;font-weight:bold;color:#2877BA;margin:10px 0}
+#loadingMsg{font-size:18px}
+
+.image-preview-modal {
+    display: none;
+    position: fixed;
+    inset: 0;
+    background: rgba(0, 0, 0, 0.9);
+    z-index: 10005;
+    align-items: center;
+    justify-content: center;
+    backdrop-filter: blur(8px);
+}
+.image-preview-container {
+    position: relative;
+    max-width: 90%;
+    max-height: 85vh;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+}
+.image-preview-container img {
+    max-width: 100%;
+    max-height: 75vh;
+    border-radius: 12px;
+    border: 4px solid #fff;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.5);
+    object-fit: contain;
+}
+.image-preview-close {
+    position: absolute;
+    top: -55px;
+    right: 0;
+    background-color: #e74c3c;
+    color: white;
+    border: none;
+    padding: 10px 20px;
+    font-size: 16px;
+    font-weight: bold;
+    border-radius: 8px;
+    cursor: pointer;
+    box-shadow: 0 4px 15px rgba(0,0,0,0.3);
+    transition: background 0.2s, transform 0.1s;
+    display: flex;
+    align-items: center;
+    gap: 5px;
+}
+.image-preview-close:hover {
+    background-color: #c0392b;
+    transform: scale(1.05);
+}
+
+.image-gallery-container {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-top: 10px;
+    align-items: center;
+}
+.btn-add-box {
+    width: 90px;
+    height: 90px;
+    border: 2px dashed #007BFF;
+    border-radius: 12px;
+    background-color: #f0f7ff;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    cursor: pointer;
+    transition: all 0.2s ease;
+    box-sizing: border-box;
+}
+.btn-add-box:hover {
+    background-color: #e1f0ff;
+    border-color: #0056b3;
+    transform: scale(1.03);
+}
+.btn-add-box span.icon {
+    font-size: 26px;
+    line-height: 1;
+    color: #007BFF;
+}
+.btn-add-box span.text {
+    font-size: 11px;
+    font-weight: bold;
+    color: #007BFF;
+    margin-top: 4px;
+}
+.image-thumb-wrapper {
+    position: relative;
+    width: 90px;
+    height: 90px;
+    border-radius: 12px;
+    box-sizing: border-box;
+}
+.image-thumb-wrapper img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    border-radius: 12px;
+    border: 2px solid #007BFF;
+    cursor: pointer;
+    box-shadow: 0 4px 8px rgba(0,0,0,0.1);
+}
+.btn-remove-thumb {
+    position: absolute;
+    top: -6px;
+    right: -6px;
+    background-color: #007BFF;
+    color: white;
+    border: 2px solid #fff;
+    border-radius: 50%;
+    width: 24px;
+    height: 24px;
+    font-size: 12px;
+    font-weight: bold;
+    cursor: pointer;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    box-shadow: 0 2px 6px rgba(0,0,0,0.25);
+    transition: background 0.2s;
+}
+.btn-remove-thumb:hover {
+    background-color: #e74c3c;
+}
+
+
+/* 🆕 ข้อ 6: ค้นหา SKU + ปุ่มมีทั้งหมด */
+.sku-toolbar { display: flex; gap: 10px; align-items: stretch; margin-bottom: 8px; }
+.sku-search-wrap { position: relative; flex: 1; }
+.sku-search-input { width: 100%; padding: 10px 36px 10px 12px !important; font-size: 15px; }
+.sku-search-clear { position: absolute; right: 4px; top: 50%; transform: translateY(-50%); width: 28px !important; height: 28px; margin: 0 !important; padding: 0 !important; border-radius: 50% !important; background: #e0e7ef !important; color: #555 !important; font-size: 13px !important; box-shadow: none !important; display: none; }
+.sku-all-have-btn { width: auto !important; margin: 0 !important; padding: 10px 14px !important; font-size: 15px !important; white-space: nowrap; background: linear-gradient(90deg,#27ae60,#2ecc71) !important; color: #000 !important; font-weight: bold; }
+.sku-search-info { font-size: 13px; color: #555; min-height: 18px; margin-bottom: 6px; }
+@media (max-width: 420px) { .sku-all-have-btn { padding: 10px 10px !important; font-size: 14px !important; } }
+
+/* 🆕 งานค้าง (เช็คอินแล้ว กลับมาทำต่อ) */
+.pending-box { background: #FFF8E1; border: 1px solid #F5C26B; border-left: 6px solid #F39C12; border-radius: 12px; padding: 12px 14px; margin-bottom: 15px; }
+.pending-title { font-weight: bold; color: #8A5A00; margin-bottom: 8px; }
+.pending-item { display: flex; gap: 8px; align-items: stretch; margin-top: 8px; }
+.pending-item .pending-resume { flex: 1; margin: 0 !important; text-align: left; background: linear-gradient(90deg,#E67E22,#F39C12) !important; font-weight: bold; }
+.pending-item .pending-cancel { width: 46px !important; margin: 0 !important; padding: 0 !important; background: #e0e7ef !important; color: #c0392b !important; box-shadow: none !important; }
+.resume-bar { background: #FFF8E1; border: 1px solid #F5C26B; border-radius: 12px; padding: 10px 14px; margin: 10px 0 15px; font-size: 14px; color: #6b4a00; }
+.resume-bar button { margin-top: 8px !important; background: linear-gradient(90deg,#7f8c8d,#95a5a6) !important; }
+
+/* 🆕 ตารางข้อ 6: ตัวหนังสือเล็กลง ชื่อสินค้า + สถานะ อยู่บรรทัดเดียว (ยาวเกิน → ... แตะเพื่อดูเต็ม) */
+#sku-table { table-layout: fixed; }
+#sku-table th { font-size: 14px; padding: 6px 4px; }
+#sku-table .sku-th-status { width: 104px; }
+#sku-table .sku-hint { font-size: 11px; font-weight: normal; color: #888; }
+#sku-question-tbody td { padding: 4px 4px; vertical-align: middle; border-bottom: 1px solid #eef2f6; }
+#sku-question-tbody td.sku-name {
+    font-size: 13.5px; line-height: 1.35; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; cursor: pointer;
+}
+#sku-question-tbody td.sku-name .sku-no { color: #888; margin-right: 2px; }
+#sku-question-tbody td.sku-name.expand { white-space: normal; }
+#sku-question-tbody .sku-status-select {
+    width: 100%; font-size: 13px !important; padding: 6px 4px !important; height: 34px; margin: 0 !important; min-height: 0;
+}
+
+/* 🆕 ซ่อนข้อ 7-13 (พื้นที่พิเศษ) ด้วย CSS — ซ่อนทันทีไม่ต้องรอ JavaScript
+   อยากเปิดกลับ: ลบ 1 บรรทัดนี้ + ตั้ง SPECIAL_AREA_ENABLED_ = true ในสคริปต์ด้านล่าง */
+.special-area-block { display: none !important; }
+
+/* 🆕 งานของฉัน / แก้ไขงานที่ส่ง */
+.btn-cannot { background: linear-gradient(90deg,#c0392b,#e74c3c) !important; font-weight: bold; }
+.btn-mywork { background: linear-gradient(90deg,#7f8c8d,#95a5a6) !important; font-weight: bold; }
+.mw-back { width: auto !important; padding: 8px 16px !important; margin: 0 0 15px !important; background: linear-gradient(90deg,#7f8c8d,#95a5a6) !important; }
+.mw-datebar { display: flex; gap: 10px; align-items: center; margin: 10px 0 15px; }
+.mw-datebar button { width: 52px !important; margin: 0 !important; padding: 10px 0 !important; }
+.mw-datebar input { flex: 1; padding: 10px; font-size: 16px; }
+.mw-summary { background: linear-gradient(135deg,#F4FAFF,#EAF5FF); border-left: 6px solid #0078D7; border-radius: 12px; padding: 14px; margin-bottom: 15px; }
+.mw-summary h4 { margin: 0 0 10px; color: #1f2d3d; }
+.mw-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.mw-tile { background: #fff; border: 1px solid #E4EEF9; border-radius: 10px; padding: 10px 6px; text-align: center; }
+.mw-tile b { display: block; font-size: 24px; line-height: 1.2; }
+.mw-tile span { font-size: 12px; color: #555; }
+.mw-tile.have b { color: #1E7B34; } .mw-tile.notsell b { color: #C0392B; } .mw-tile.oos b { color: #B7950B; }
+.mw-note { font-size: 12px; color: #555; margin-top: 8px; }
+.mw-item { background: #fff; border: 1px solid #E4EEF9; border-radius: 12px; padding: 12px 14px; margin-bottom: 12px; box-shadow: 0 4px 14px rgba(0,0,0,.05); }
+.mw-item .mw-title { font-weight: bold; font-size: 16px; }
+.mw-badge { display: inline-block; font-size: 12px; font-weight: bold; padding: 2px 8px; border-radius: 10px; margin: 6px 0; }
+.mw-badge.ok { background: #DFF5E3; color: #1E7B34; } .mw-badge.no { background: #FDE2E0; color: #C0392B; }
+.mw-line { font-size: 13px; color: #555; }
+.mw-actions { display: flex; gap: 8px; margin-top: 8px; }
+.mw-actions button { flex: 1; margin: 0 !important; padding: 10px 6px !important; font-size: 14px !important; }
+.mw-actions .mw-view { background: linear-gradient(90deg,#7f8c8d,#95a5a6) !important; }
+.mw-actions .mw-edit { background: linear-gradient(90deg,#E67E22,#F39C12) !important; }
+.mw-actions button:disabled { opacity: .45; cursor: default; }
+.mw-empty { text-align: center; color: #777; padding: 20px 0; }
+#mwDetailModal { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45); align-items: center; justify-content: center; z-index: 10003; }
+#mwDetailModal .box { background: #fff; border-radius: 14px; width: min(560px, calc(100% - 24px)); max-height: 85vh; overflow: auto; padding: 20px; box-sizing: border-box; }
+#mwDetailModal h4 { margin: 14px 0 6px; color: #004C97; }
+#mwDetailModal table { width: 100%; border-collapse: collapse; font-size: 13px; }
+#mwDetailModal td { border-bottom: 1px solid #eee; padding: 4px 2px; vertical-align: top; }
+#mwDetailModal a { color: #0078D7; }
+.edit-bar { background: #FFF3E0; border: 1px solid #F5B66B; border-radius: 12px; padding: 10px 14px; margin: 10px 0 15px; font-size: 14px; color: #7a4300; }
+.old-photo-note { font-size: 13px; color: #1E7B34; margin: 6px 0; }
+</style>
+</head>
+<body>
+
+<div class="header-bar">CHABAA</div>
+
+<div class="container">
+
+    <div id="page1" class="page active">
+        <h2>ระบบเช็คอินพนักงาน</h2>
+        <div id="login-section">
+            <p class="pin-hint">กรอกรหัส PIN 4 หลัก</p>
+            <div class="pin-dots" id="pin-dots">
+                <span class="pin-dot" data-idx="0"></span>
+                <span class="pin-dot" data-idx="1"></span>
+                <span class="pin-dot" data-idx="2"></span>
+                <span class="pin-dot" data-idx="3"></span>
+            </div>
+            <div class="pin-keypad">
+                <button type="button" class="pin-key" onclick="pinPressDigit('1')">1</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('2')">2</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('3')">3</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('4')">4</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('5')">5</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('6')">6</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('7')">7</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('8')">8</button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('9')">9</button>
+                <button type="button" class="pin-key pin-key-empty" tabindex="-1" disabled></button>
+                <button type="button" class="pin-key" onclick="pinPressDigit('0')">0</button>
+                <button type="button" class="pin-key pin-key-del" onclick="pinBackspace()">⌫</button>
+            </div>
+            <p id="pin-status-msg" class="pin-status-msg"></p>
+        </div>
+
+        <div id="shop-select-section" style="display: none; margin-top: 20px;">
+            <!-- 🆕 งานค้างวันนี้: เช็คอินหน้าร้านแล้ว ยังไม่ส่งแบบฟอร์ม → กดทำต่อได้ ไม่ต้องเช็คอินซ้ำ -->
+            <div id="pending-section" class="pending-box" style="display: none;"></div>
+            <div class="info-box">
+                <p><strong>ชื่อพนักงาน:</strong> <span id="emp-name">-</span></p>
+                <div class="form-group" style="margin-top: 10px; margin-bottom: 5px;">
+                    <label style="color: #2c3e50;"><strong>เลือกร้านค้าปฏิบัติงาน:</strong></label>
+                    <select id="selected-shop"></select>
+                </div>
+            </div>
+            <button type="button" style="background-color: #2ecc71;" onclick="goToCheckinSection()">ถัดไป</button>
+            <!-- 🆕 -->
+            <button type="button" class="btn-cannot" onclick="reportUnableToWork()">🚫 ไม่สามารถทำงานได้ / นับสต๊อค / ลา</button>
+            <button type="button" class="btn-mywork" onclick="openMyWork()">📋 งานของฉัน / แก้ไขงานที่ส่ง</button>
+        </div>
+
+        <div id="checkin-section" style="display: none; margin-top: 20px;">
+            <p><strong>ร้านค้าที่เลือก:</strong> <span id="display-selected-shop" style="font-weight: bold; color: #3498db;">-</span></p>
+            <h3>รูปภาพเพื่อเช็คอิน (กล้องถ่ายรูป)</h3>
+            <div class="checkin-action-row">
+                <label class="btn-upload">📷 เช็คอิน
+                    <input type="file" accept="image/*" capture="environment" class="file-input" onchange="handleFileSelect(this, 'photo1', true)">
+                </label>
+                <!-- 🆕 เอาปุ่ม "ไม่สามารถทำงานได้" ออกจากหน้าถ่ายรูป (มีอยู่แล้วที่หน้าเลือกร้าน) -->
+            </div>
+            <img id="photo1" class="captured-img" alt="รูปเช็คอิน" onclick="openPreviewModal(this)">
+            <button id="checkin-submit-btn" type="button" style="background-color: #2ecc71;" onclick="goToQuestionPage()">Submit และไปหน้าถัดไป</button>
+        </div>
+    </div>
+
+
+    <div id="page3" class="page">
+        <button type="button" style="background-color:#95a5a6; width:auto; padding:8px 16px; margin-bottom:15px;" onclick="goBackFromQuestionPage()">⬅️ ย้อนกลับ</button>
+        <h2>แบบฟอร์มข้อมูล </h2>
+        <p><strong>ร้านที่เข้าปฏิบัติงาน:</strong> <span id="current-shop-display"></span></p>
+        <!-- 🆕 แถบพักงาน: ร้านไม่ให้พกโทรศัพท์ → พักไว้ เก็บโทรศัพท์ แล้วกลับมาทำต่อ -->
+        <!-- 🆕 แถบโหมดแก้ไขงานที่ส่งแล้ว -->
+        <div id="edit-bar" class="edit-bar" style="display: none;"></div>
+        <div id="resume-bar" class="resume-bar" style="display: none;">
+            <div id="resume-bar-text"></div>
+            <button type="button" onclick="pauseForLater()">⏸️ พักไว้ (ร้านไม่ให้พกโทรศัพท์) กลับมาทำต่อทีหลัง</button>
+        </div>
+        <hr>
+
+        <form id="question-form">
+            <div class="question-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;"
+        >ข้อที่ 1: ถ่ายรูปพื้นที่ขายสินค้าน้ำผลไม้</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q1">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q1-toggle" onchange="handleToggleChange(1)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q1" class="sub-question" style="display: none;">
+                    <div id="gallery-q1" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 1)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+                   <div class="question-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;"
+        >ข้อที่ 2: ถ่ายรูปพื้นที่ขายสินค้าน้ำมะพร้าว</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q2">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q2-toggle" onchange="handleToggleChange(2)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q2" class="sub-question" style="display: none;">
+                    <div id="gallery-q2" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 2)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <div class="question-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+        ข้อที่ 3: ถ่ายรูปพื้นที่ขายปกติ กู๊ดเมท</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q3">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q3-toggle" onchange="handleToggleChange(3)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q3" class="sub-question" style="display: none;">
+                    <div id="gallery-q3" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 3)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="question-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+        ข้อที่ 4: ถ่ายรูปพื้นที่ขายโอชะซัง</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q4">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q4-toggle" onchange="handleToggleChange(4)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q4" class="sub-question" style="display: none;">
+                    <div id="gallery-q4" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 4)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+          <div class="question-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">ข้อที่ 5: ถ่ายรูปพื้นที่ขาย น้ำผลไม้กระป๋อง</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q5">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q5-toggle" onchange="handleToggleChange(5)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q5" class="sub-question" style="display: none;">
+                    <div id="gallery-q5" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 5)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+<!-- ===========================
+ข้อที่ 6 : เช็คสินค้าขาย ชบา (ตามร้านค้าที่เลือก - อ้างอิงจาก Sheet SKUMakro / SKUTT / SKUALL)
+📌 รายการในตารางนี้ถูกสร้างขึ้นแบบไดนามิกด้วย JavaScript (ฟังก์ชัน renderSkuQuestionTable)
+   - ร้านค้า อ่านจากคอลัมน์ K ของชีต Users, Channel อ่านจากคอลัมน์ H ของชีต Users
+   - ถ้า Channel ของร้านค้าที่เลือกเป็น "Makro" -> ใช้รายการจาก Sheet "SKUMakro"
+   - ถ้า Channel ของร้านค้าที่เลือกเป็น "TT"    -> ใช้รายการจาก Sheet "SKUTT"
+   - ถ้าไม่ตรงทั้ง 2 กรณี (ไม่ระบุ/ค่าอื่น)      -> ใช้รายการจาก Sheet "SKUALL"
+=========================== -->
+<div class="question-block">
+
+    <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+        ข้อที่ 6 : เช็คสินค้าขาย ชบา
+    </h3>
+
+    <!-- 🆕 ค้นหา SKU + ปุ่มตอบ "มี" ทั้งหมด (เฉพาะข้อ 6) -->
+    <div class="sku-toolbar">
+        <div class="sku-search-wrap">
+            <input type="text" id="sku-search" class="sku-search-input" placeholder="🔍 ค้นหาสินค้า เช่น ส้ม, 1000, กู๊ดเมท"
+                   autocomplete="off" oninput="filterSkuRows()" onkeydown="if(event.key==='Enter'){event.preventDefault();}">
+            <button type="button" id="sku-search-clear" class="sku-search-clear" onclick="clearSkuSearch()" title="ล้างคำค้น">✕</button>
+        </div>
+        <button type="button" id="sku-all-have-btn" class="sku-all-have-btn" onclick="setAllSkuHave()">✅ มี ทั้งหมด</button>
+    </div>
+    <div id="sku-search-info" class="sku-search-info"></div>
+
+    <table id="sku-table" style="width:100%;border-collapse:collapse;">
+        <tr>
+            <th style="text-align:left;">รายการสินค้า</th>
+            <th class="sku-th-status">สถานะ</th>
+        </tr>
+        <tbody id="sku-question-tbody">
+        </tbody>
+    </table>
+
+</div>
+          <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">ข้อที่ 7: พื้นที่พิเศษ สินค้าในตู้แช่ </h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q8">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q8-toggle" onchange="handleToggleChange(8)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q8" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> พื้นที่พิเศษ สินค้าในตู้แช่ / ใส่จำนวนขาทั้งหมด<select id="qty-q8" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q8-sub" value="สินค้าน้ำผลไม้">
+                        <span>- สินค้าน้ำผลไม้</span>
+                        <select class="dropdown-e-q8" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                    <input type="checkbox" name="q8-sub" value="สินค้าน้ำมะพร้าว">
+                    <span>- สินค้าน้ำมะพร้าว</span>
+                    <select class="dropdown-e-q8" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q8-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q8" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                     <div class="checkbox-item">
+                        <input type="checkbox" name="q8-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q8" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q8-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q8" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    
+                    <div id="gallery-q8" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 8)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+
+          <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">ข้อที่ 8: พื้นที่พิเศษตั้งกองเป็นพาเลท</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q9">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q9-toggle" onchange="handleToggleChange(9)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q9" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม</strong> เลือกกลุ่มสินค้าที่เป็นพาเลท และระบุขนาดพาเลท<select id="qty-q9" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- ขนาดพาเลท --</option><option value="0.5 พาเลท">0.5 พาเลท</option><option value="1.0 พาเลท">1.0 พาเลท</option><option value="1.5 พาเลท">1.5 พาเลท</option><option value="2.0 พาเลท">2.0 พาเลท</option><option value="2.5 พาเลท">2.5 พาเลท</option><option value="3.0 พาเลท">3.0 พาเลท</option><option value="3.5 พาเลท">3.5 พาเลท</option><option value="4.0 พาเลท">4.0 พาเลท</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q9-sub" value="กลุ่มน้ำผลไม้">
+                        <span>- กลุ่มน้ำผลไม้</span>
+                        <select class="dropdown-e-q9" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- ขนาดพาเลท --</option>
+                            <option value="0.5 พาเลท">0.5 พาเลท</option>
+                            <option value="1.0 พาเลท">1.0 พาเลท</option>
+                            <option value="1.5 พาเลท">1.5 พาเลท</option>
+                            <option value="2.0 พาเลท">2.0 พาเลท</option>
+                            <option value="2.5 พาเลท">2.5 พาเลท</option>
+                            <option value="3.0 พาเลท">3.0 พาเลท</option>
+                            <option value="3.5 พาเลท">3.5 พาเลท</option>
+                            <option value="4.0 พาเลท">4.0 พาเลท</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q9-sub" value="กลุ่มน้ำมะพร้าว">
+                        <span>- กลุ่มน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q9" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- ขนาดพาเลท --</option>
+                            <option value="0.5 พาเลท">0.5 พาเลท</option>
+                            <option value="1.0 พาเลท">1.0 พาเลท</option>
+                            <option value="1.5 พาเลท">1.5 พาเลท</option>
+                            <option value="2.0 พาเลท">2.0 พาเลท</option>
+                            <option value="2.5 พาเลท">2.5 พาเลท</option>
+                            <option value="3.0 พาเลท">3.0 พาเลท</option>
+                            <option value="3.5 พาเลท">3.5 พาเลท</option>
+                            <option value="4.0 พาเลท">4.0 พาเลท</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q9-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q9" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- ขนาดพาเลท --</option>
+                            <option value="0.5 พาเลท">0.5 พาเลท</option>
+                            <option value="1.0 พาเลท">1.0 พาเลท</option>
+                            <option value="1.5 พาเลท">1.5 พาเลท</option>
+                            <option value="2.0 พาเลท">2.0 พาเลท</option>
+                            <option value="2.5 พาเลท">2.5 พาเลท</option>
+                            <option value="3.0 พาเลท">3.0 พาเลท</option>
+                            <option value="3.5 พาเลท">3.5 พาเลท</option>
+                            <option value="4.0 พาเลท">4.0 พาเลท</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q9-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q9" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- ขนาดพาเลท --</option>
+                            <option value="0.5 พาเลท">0.5 พาเลท</option>
+                            <option value="1.0 พาเลท">1.0 พาเลท</option>
+                            <option value="1.5 พาเลท">1.5 พาเลท</option>
+                            <option value="2.0 พาเลท">2.0 พาเลท</option>
+                            <option value="2.5 พาเลท">2.5 พาเลท</option>
+                            <option value="3.0 พาเลท">3.0 พาเลท</option>
+                            <option value="3.5 พาเลท">3.5 พาเลท</option>
+                            <option value="4.0 พาเลท">4.0 พาเลท</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q9-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q9" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- ขนาดพาเลท --</option>
+                            <option value="0.5 พาเลท">0.5 พาเลท</option>
+                            <option value="1.0 พาเลท">1.0 พาเลท</option>
+                            <option value="1.5 พาเลท">1.5 พาเลท</option>
+                            <option value="2.0 พาเลท">2.0 พาเลท</option>
+                            <option value="2.5 พาเลท">2.5 พาเลท</option>
+                            <option value="3.0 พาเลท">3.0 พาเลท</option>
+                            <option value="3.5 พาเลท">3.5 พาเลท</option>
+                            <option value="4.0 พาเลท">4.0 พาเลท</option>
+                        </select>
+                    </div>
+                    
+                    <div id="gallery-q9" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 9)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+
+            <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+        ข้อที่ 9: พื้นที่พิเศษแบบ Stack</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q10">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q10-toggle" onchange="handleToggleChange(10)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q10" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> เลือกกลุ่มสินค้าและระบุจำนวนจุดตั้งสินค้า<select id="qty-q10" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนจุด --</option><option value="1 จุด">1 จุด</option><option value="2 จุด">2 จุด</option><option value="3 จุด">3 จุด</option><option value="4 จุด">4 จุด</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q10-sub" value="กลุ่มน้ำผลไม้">
+                        <span>- กลุ่มน้ำผลไม้</span>
+                        <select class="dropdown-e-q10" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q10-sub" value="กลุ่มน้ำมะพร้าว">
+                        <span>- กลุ่มน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q10" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q10-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q10" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q10-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q10" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q10-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q10" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+
+                    <div id="gallery-q10" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 10)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+                  ข้อที่ 10: ถ่ายรูปพื้นที่พิเศษ หัวชั้นและชั้นวางฟรี</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q11">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q11-toggle" onchange="handleToggleChange(11)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q11" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> เลือกกลุ่มสินค้าและระบุจำนวนแผ่นชั้นตั้งสินค้า<select id="qty-q11" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนแผ่น --</option><option value="0.5 แผ่น">0.5 แผ่น</option><option value="1 แผ่น">1 แผ่น</option><option value="1.5 แผ่น">1.5 แผ่น</option><option value="2 แผ่น">2 แผ่น</option><option value="2.5 แผ่น">2.5 แผ่น</option><option value="3 แผ่น">3 แผ่น</option><option value="3.5 แผ่น">3.5 แผ่น</option><option value="4 แผ่น">4 แผ่น</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q11-sub" value="สินค้าน้ำผลไม้">
+                        <span>- สินค้าน้ำผลไม้</span>
+                        <select class="dropdown-e-q11" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนแผ่นชั้น --</option>
+                            <option value="0.5 แผ่น">0.5 แผ่น</option>
+                            <option value="1 แผ่น">1 แผ่น</option>
+                            <option value="1.5 แผ่น">1.5 แผ่น</option>
+                            <option value="2 แผ่น">2 แผ่น</option>
+                            <option value="2.5 แผ่น">2.5 แผ่น</option>
+                            <option value="3 แผ่น">3 แผ่น</option>
+                            <option value="3.5 แผ่น">3.5 แผ่น</option>
+                            <option value="4 แผ่น">4 แผ่น</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q11-sub" value="สินค้าน้ำะมะพร้าว">
+                        <span>- สินค้าน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q11" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนแผ่นชั้น --</option>
+                            <option value="0.5 แผ่น">0.5 แผ่น</option>
+                            <option value="1 แผ่น">1 แผ่น</option>
+                            <option value="1.5 แผ่น">1.5 แผ่น</option>
+                            <option value="2 แผ่น">2 แผ่น</option>
+                            <option value="2.5 แผ่น">2.5 แผ่น</option>
+                            <option value="3 แผ่น">3 แผ่น</option>
+                            <option value="3.5 แผ่น">3.5 แผ่น</option>
+                            <option value="4 แผ่น">4 แผ่น</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q11-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q11" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนแผ่นชั้น --</option>
+                            <option value="0.5 แผ่น">0.5 แผ่น</option>
+                            <option value="1 แผ่น">1 แผ่น</option>
+                            <option value="1.5 แผ่น">1.5 แผ่น</option>
+                            <option value="2 แผ่น">2 แผ่น</option>
+                            <option value="2.5 แผ่น">2.5 แผ่น</option>
+                            <option value="3 แผ่น">3 แผ่น</option>
+                            <option value="3.5 แผ่น">3.5 แผ่น</option>
+                            <option value="4 แผ่น">4 แผ่น</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q11-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q11" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนแผ่นชั้น --</option>
+                            <option value="0.5 แผ่น">0.5 แผ่น</option>
+                            <option value="1 แผ่น">1 แผ่น</option>
+                            <option value="1.5 แผ่น">1.5 แผ่น</option>
+                            <option value="2 แผ่น">2 แผ่น</option>
+                            <option value="2.5 แผ่น">2.5 แผ่น</option>
+                            <option value="3 แผ่น">3 แผ่น</option>
+                            <option value="3.5 แผ่น">3.5 แผ่น</option>
+                            <option value="4 แผ่น">4 แผ่น</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q11-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q11" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนแผ่นชั้น --</option>
+                            <option value="0.5 แผ่น">0.5 แผ่น</option>
+                            <option value="1 แผ่น">1 แผ่น</option>
+                            <option value="1.5 แผ่น">1.5 แผ่น</option>
+                            <option value="2 แผ่น">2 แผ่น</option>
+                            <option value="2.5 แผ่น">2.5 แผ่น</option>
+                            <option value="3 แผ่น">3 แผ่น</option>
+                            <option value="3.5 แผ่น">3.5 แผ่น</option>
+                            <option value="4 แผ่น">4 แผ่น</option>
+                        </select>
+                    </div>
+                    
+                    <div id="gallery-q11" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 11)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+            <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+        ข้อที่ 11: ถ่ายรูปพื้นที่พิเศษ สายแขวน</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q12">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q12-toggle" onchange="handleToggleChange(12)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q12" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> เลือกกลุ่มสินค้าและระบุจำนวนจุดตั้งสินค้า<select id="qty-q12" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนจุด --</option><option value="1 จุด">1 จุด</option><option value="2 จุด">2 จุด</option><option value="3 จุด">3 จุด</option><option value="4 จุด">4 จุด</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q12-sub" value="สินค้าน้ำผลไม้">
+                        <span>- สินค้าน้ำผลไม้</span>
+                        <select class="dropdown-e-q12" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div><div class="checkbox-item">
+                        <input type="checkbox" name="q12-sub" value="สินค้าน้ำมะพร้าว">
+                        <span>- สินค้าน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q12" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q12-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q12" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div><div class="checkbox-item">
+                        <input type="checkbox" name="q12-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q12" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q12-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q12" style="width: auto; padding: 5px; margin-left: 5px;">
+                            <option value="">-- จำนวนจุด --</option>
+                            <option value="1 จุด">1 จุด</option>
+                            <option value="2 จุด">2 จุด</option>
+                            <option value="3 จุด">3 จุด</option>
+                            <option value="4 จุด">4 จุด</option>
+                        </select>
+                    </div>
+                    
+                    <div id="gallery-q12" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 12)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+
+          <div class="question-block special-area-block">
+                <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+                  ข้อที่ 12: ถ่ายรูปพื้นที่พิเศษ ท๊อปสต๊อก
+             </h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q13">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q13-toggle" onchange="handleToggleChange(13)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q13" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> พื้นที่พิเศษ สินค้าท๊อปสต๊อก / ใส่จำนวนขาทั้งหมด <select id="qty-q13" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q13-sub" value="สินค้าน้ำผลไม้และมะพร้าว">
+                        <span>- สินค้าน้ำผลไม้และมะพร้าว</span>
+                        <select class="dropdown-e-q13" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q13-sub" value="สินค้าน้ำมะพร้าว">
+                        <span>- สินค้าน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q13" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q13-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q13" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q13-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q13" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q13-sub" value="สินค้ากระป๋อง">
+                        <span>- สินค้ากระป๋อง</span>
+                        <select class="dropdown-e-q13" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    
+                    <div id="gallery-q13" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 13)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+            
+            <div class="question-block special-area-block">
+              <h3 style="
+        background:#005EB8;
+        color:#fff;
+        padding:12px 18px;
+        border-radius:8px;
+        margin-bottom:15px;">
+                ข้อที่ 13: ถ่ายรูปพื้นที่พิเศษ จุดวางสินค้าสุขภาพ Healthful</h3>
+                <div class="toggle-container">
+                    <span class="toggle-label" id="label-q14">ไม่มี</span>
+                    <label class="switch">
+                        <input type="checkbox" id="q14-toggle" onchange="handleToggleChange(14)">
+                        <span class="slider"></span>
+                    </label>
+                </div>
+
+                <div id="sub-q14" class="sub-question" style="display: none;">
+                    <p style="margin-top: 0;"><strong>คำถาม:</strong> พื้นที่พิเศษ จุดวางสินค้าสุขภาพ / ใส่จำนวนขาทั้งหมด <select id="qty-q14" style="width: auto; padding: 5px; margin-left: 8px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select></p>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q14-sub" value="สินค้าน้ำผลไม้">
+                        <span>- สินค้าน้ำผลไม้</span>
+                        <select class="dropdown-e-q14" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q14-sub" value="สินค้าน้ำมะพร้าว">
+                        <span>- สินค้าน้ำมะพร้าว</span>
+                        <select class="dropdown-e-q14" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q14-sub" value="สินค้ากู๊ดเมท">
+                        <span>- สินค้ากู๊ดเมท</span>
+                        <select class="dropdown-e-q14" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                        <input type="checkbox" name="q14-sub" value="สินค้าโอฉะซัง">
+                        <span>- สินค้าโอฉะซัง</span>
+                        <select class="dropdown-e-q14" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                    </div>
+                    <div class="checkbox-item">
+                     <input type="checkbox" name="q14-sub" value="สินค้ากระป๋อง">
+                       <span>- สินค้ากระป๋อง</span>
+                       <select class="dropdown-e-q14" style="width: auto; padding: 5px; margin-left: 5px;"><option value="">-- จำนวนขา --</option><option value="1 ขา">1 ขา</option><option value="2 ขา">2 ขา</option><option value="3 ขา">3 ขา</option><option value="4 ขา">4 ขา</option><option value="5 ขา">5 ขา</option><option value="6 ขา">6 ขา</option><option value="7 ขา">7 ขา</option><option value="8 ขา">8 ขา</option><option value="9 ขา">9 ขา</option><option value="10 ขา">10 ขา</option><option value="11 ขา">11 ขา</option><option value="12 ขา">12 ขา</option><option value="13 ขา">13 ขา</option><option value="14 ขา">14 ขา</option><option value="15 ขา">15 ขา</option><option value="16 ขา">16 ขา</option><option value="17 ขา">17 ขา</option><option value="18 ขา">18 ขา</option><option value="19 ขา">19 ขา</option><option value="20 ขา">20 ขา</option></select>
+                  </div>
+                  
+                    <div id="gallery-q14" class="image-gallery-container">
+                        <label class="btn-add-box">
+                            <span class="icon">📷 +</span>
+                            <span class="text">เพิ่มรูปถ่าย</span>
+                            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, 14)">
+                        </label>
+                    </div>
+                </div>
+            </div>
+            <!-- ===========================
+ข้อที่ 6 : CHABAA
+=========================== -->
+
+            <button type="button" id="submit-btn" style="background-color: #e74c3c;" onclick="submitForm()">ส่งข้อมูลทั้งหมด</button>
+        </form>
+    </div>
+
+    <!-- 🆕 งานของฉัน / แก้ไขงานที่ส่ง -->
+    <div id="page-mywork" class="page">
+        <button type="button" class="mw-back" onclick="closeMyWork()">⬅️ ย้อนกลับ</button>
+        <h2>📋 งานของฉัน</h2>
+        <p><strong>พนักงาน:</strong> <span id="mw-emp">-</span></p>
+        <div class="mw-datebar">
+            <button type="button" onclick="shiftMyWorkDate(-1)">◀</button>
+            <input type="date" id="mw-date" onchange="loadMyWork(this.value)">
+            <button type="button" onclick="shiftMyWorkDate(1)">▶</button>
+        </div>
+        <div id="mw-summary"></div>
+        <div id="mw-list"></div>
+    </div>
+
+</div>
+
+<div id="cannotWorkModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10001;">
+    <div style="background: #fff; padding: 28px; border-radius: 14px; width: min(360px, calc(100% - 40px)); box-sizing: border-box;">
+        <h3 style="margin-top: 0;">เลือกเหตุผลที่ไม่สามารถทำงานได้</h3>
+        <select id="cannot-work-reason" style="width: 100%; padding: 10px;">
+            <option value="">-- กรุณาเลือกเหตุผล --</option>
+            <option value="เซลล์ใช้ให้ไปร้านอื่นแทน">เซลล์ใช้ให้ไปร้านอื่นแทน</option>
+            <option value="หัวหน้าใช้ไปร้านอื่นแทน">หัวหน้าใช้ไปร้านอื่นแทน</option>
+            <option value="สลับร้านค้า">สลับร้านค้า</option>
+            <option value="ติดงานร้านค้าอื่น">ติดงานร้านค้าอื่น</option>
+            <option value="ลาพักร้อน">ลาพักร้อน</option>
+            <option value="ลาป่วย">ลาป่วย</option>
+            <option value="ลากิจ/ลากิจฉุกเฉิน">ลากิจ/ลากิจฉุกเฉิน</option>
+            <option value="สลับวันหยุด">สลับวันหยุด</option>
+            <option value="วันหยุดนักขัตฤกษ์">วันหยุดนักขัตฤกษ์</option>
+            <option value="นับสต๊อค">นับสต๊อค</option>
+        </select>
+        <div style="display: flex; gap: 10px; margin-top: 15px;">
+            <button type="button" style="margin-top: 0; background-color: #95a5a6;" onclick="closeCannotWorkModal()">ยกเลิก</button>
+            <button type="button" id="cannot-work-submit-btn" style="margin-top: 0; background-color: #e74c3c;" onclick="submitCannotWork()">ยืนยัน</button>
+        </div>
+    </div>
+</div>
+
+<!-- 🔴 แก้บั๊ก: alert()/confirm() ของเบราว์เซอร์ถูกบล็อกแบบ "เงียบ" (คืนค่าทันทีโดยไม่โชว์กล่องข้อความเลย)
+     เมื่อหน้าเว็บถูกฝังอยู่ใน iframe ต่าง origin ซึ่งคือวิธีที่ Google Apps Script serve เว็บแอปทุกตัวอยู่แล้ว
+     พบมากบน iOS Safari และ Chrome เวอร์ชันใหม่ๆ — เดิม confirm() ตอนกด "ส่งข้อมูลทั้งหมด" จึงคืนค่า false ทันที
+     โดยไม่มีกล่องข้อความโผล่ขึ้นมาให้กดยืนยันเลย ทำให้ผู้ใช้กดปุ่มแล้วเหมือนไม่มีอะไรเกิดขึ้น กดส่งไม่ได้
+     ✅ แก้โดยสร้าง modal กล่องข้อความของเราเอง (ไม่พึ่ง alert()/confirm() ของเบราว์เซอร์อีกต่อไป) -->
+<div id="appAlertModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10002;">
+    <div style="background: #fff; padding: 26px; border-radius: 14px; width: min(360px, calc(100% - 40px)); box-sizing: border-box; text-align: center;">
+        <div id="appAlertMessage" style="font-size: 16px; line-height: 1.5; margin-bottom: 18px; white-space: pre-line;"></div>
+        <button type="button" id="appAlertOkBtn" style="margin-top: 0;">ตกลง</button>
+    </div>
+</div>
+
+<div id="appConfirmModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10002;">
+    <div style="background: #fff; padding: 26px; border-radius: 14px; width: min(360px, calc(100% - 40px)); box-sizing: border-box; text-align: center;">
+        <div id="appConfirmMessage" style="font-size: 16px; line-height: 1.5; margin-bottom: 18px; white-space: pre-line;"></div>
+        <div style="display: flex; gap: 10px;">
+            <button type="button" id="appConfirmCancelBtn" style="margin-top: 0; background-color: #95a5a6;">ยกเลิก</button>
+            <button type="button" id="appConfirmOkBtn" style="margin-top: 0;">ยืนยัน</button>
+        </div>
+    </div>
+</div>
+
+
+<!-- 🆕 รายละเอียดงานที่ส่ง -->
+<div id="mwDetailModal" onclick="closeWorkDetail()">
+    <div class="box" onclick="event.stopPropagation()">
+        <div id="mwDetailBody"></div>
+        <button type="button" style="background-color:#95a5a6;" onclick="closeWorkDetail()">ปิด</button>
+    </div>
+</div>
+
+<div id="loadingPopup">
+ <div class="box">
+   <div id="loadingIcon">⏳</div>
+   <div id="loadingTitle">CHABAA</div>
+   <div id="loadingMsg">กำลังส่งข้อมูล...</div>
+ </div>
+</div>
+
+<div id="imagePreviewModal" class="image-preview-modal" onclick="closePreviewModal()">
+    <div class="image-preview-container" onclick="event.stopPropagation()">
+        <button class="image-preview-close" onclick="closePreviewModal()">✕ ปิดรูปภาพ</button>
+        <img id="modalPreviewImg" src="" alt="พรีวิวรูปภาพ">
+    </div>
+</div>
+
+<script>
+let currentUser = null;
+let currentCheckin = null;
+let editWork = null; // 🆕 โหมดแก้ไขงานที่ส่งแล้ว: { row, timeMs, shop, date, oldPhotos:{q: n} } // 🆕 { id, shop, timeText } = เช็คอินที่บันทึกบน server แล้ว (ใช้ทำงานค้างต่อ)
+
+const questionPhotos = {
+    1: [], 2: [], 3: [], 4: [], 5: [],
+    8: [], 9: [], 10: [], 11: [], 12: [], 13: [], 14: []
+};
+
+const MAX_QUESTION_PHOTOS = { 1: 5, 2: 5, 3: 5, 4: 5, 5: 4, 8: 5, 9: 5, 10: 4, 11: 6, 12: 6, 13: 2, 14: 2 };
+
+function openPreviewModal(imgElement) {
+    const src = typeof imgElement === 'string' ? imgElement : imgElement.src;
+    if (src && src.startsWith('data:image')) {
+        const modal = document.getElementById("imagePreviewModal");
+        const modalImg = document.getElementById("modalPreviewImg");
+        modalImg.src = src;
+        modal.style.display = "flex";
+    }
+}
+
+// 🔴 ใช้แทน window.alert() ทั้งหมดในไฟล์นี้ — alert()/confirm() ของเบราว์เซอร์ถูกบล็อกแบบเงียบๆ
+// (ไม่โชว์กล่องข้อความ ไม่มี error ให้เห็นเลย) เมื่อรันอยู่ใน iframe ต่าง origin แบบที่ Google Apps Script ใช้เสมอ
+function showAppAlert(message) {
+    return new Promise(function(resolve) {
+        const modal = document.getElementById("appAlertModal");
+        document.getElementById("appAlertMessage").innerText = message;
+        modal.style.display = "flex";
+        const okBtn = document.getElementById("appAlertOkBtn");
+        const cleanup = function() {
+            modal.style.display = "none";
+            okBtn.removeEventListener('click', onOk);
+            resolve();
+        };
+        const onOk = function() { cleanup(); };
+        okBtn.addEventListener('click', onOk);
+    });
+}
+
+// 🔴 ใช้แทน window.confirm() — คืนค่าเป็น Promise<boolean> (true = กดยืนยัน, false = กดยกเลิก)
+function showAppConfirm(message) {
+    return new Promise(function(resolve) {
+        const modal = document.getElementById("appConfirmModal");
+        document.getElementById("appConfirmMessage").innerText = message;
+        modal.style.display = "flex";
+        const okBtn = document.getElementById("appConfirmOkBtn");
+        const cancelBtn = document.getElementById("appConfirmCancelBtn");
+        const cleanup = function(result) {
+            modal.style.display = "none";
+            okBtn.removeEventListener('click', onOk);
+            cancelBtn.removeEventListener('click', onCancel);
+            resolve(result);
+        };
+        const onOk = function() { cleanup(true); };
+        const onCancel = function() { cleanup(false); };
+        okBtn.addEventListener('click', onOk);
+        cancelBtn.addEventListener('click', onCancel);
+    });
+}
+
+function closePreviewModal() {
+    const modal = document.getElementById("imagePreviewModal");
+    modal.style.display = "none";
+}
+
+function handleFileSelect(inputElement, previewImgId, isCheckin) {
+    const file = inputElement.files[0];
+    if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            const imgElement = document.getElementById(previewImgId);
+            
+            if (isCheckin) {
+                // 🔴 แก้บั๊ก: เดิมถ้า browser บล็อก geolocation แบบ "เงียบ" (ไม่เรียกทั้ง success และ error callback เลย —
+                // เจอบ่อยบน iOS Safari เพราะเว็บแอปนี้ถูกฝังอยู่ใน iframe ของ Google Apps Script เอง ซึ่งควบคุมสิทธิ์ location เองไม่ได้)
+                // โค้ดเดิมจะค้างรอ callback ตลอดไป ทำให้ drawWatermark() ไม่ถูกเรียก รูปเช็คอินเลยไม่โผล่ขึ้นจอเลย
+                // ✅ ใส่ตัวจับเวลาสำรอง (failsafe timer) ไว้เอง แยกจาก timeout ของ getCurrentPosition
+                // ถ้าผ่านไป 6 วิ แล้วยังไม่มี callback ไหนทำงาน ให้ดึงรูปขึ้นจอแบบไม่มีพิกัดแทน ไม่ปล่อยให้ค้าง
+                let watermarkDone = false;
+                const finishOnce = function(lat, lon) {
+                    if (watermarkDone) return;
+                    watermarkDone = true;
+                    drawWatermark(e.target.result, imgElement, lat, lon);
+                };
+                const failsafeTimer = setTimeout(function() {
+                    finishOnce("ไม่พบพิกัด (หมดเวลา)", "ไม่พบพิกัด (หมดเวลา)");
+                }, 6000);
+
+                if (navigator.geolocation) {
+                    navigator.geolocation.getCurrentPosition(function(position) {
+                        clearTimeout(failsafeTimer);
+                        const lat = position.coords.latitude.toFixed(6);
+                        const lon = position.coords.longitude.toFixed(6);
+                        finishOnce(lat, lon);
+                    }, function(error) {
+                        clearTimeout(failsafeTimer);
+                        finishOnce("ไม่พบพิกัด", "ไม่พบพิกัด");
+                    }, { enableHighAccuracy: true, timeout: 5000 });
+                } else {
+                    clearTimeout(failsafeTimer);
+                    finishOnce("ไม่รองรับ GPS", "ไม่รองรับ GPS");
+                }
+            } else {
+                imgElement.src = e.target.result;
+                imgElement.style.display = 'block';
+            }
+        };
+        reader.readAsDataURL(file);
+    }
+}
+
+function showCheckinSubmit() {
+    document.getElementById("checkin-submit-btn").style.display = "block";
+}
+
+function reportUnableToWork() {
+    document.getElementById("cannot-work-reason").value = "";
+    document.getElementById("cannotWorkModal").style.display = "flex";
+}
+
+function closeCannotWorkModal() {
+    document.getElementById("cannotWorkModal").style.display = "none";
+}
+
+function submitCannotWork() {
+    const reason = document.getElementById("cannot-work-reason").value;
+    if (!reason) {
+        showAppAlert("กรุณาเลือกเหตุผลที่ไม่สามารถทำงานได้");
+        return;
+    }
+
+    const submitBtn = document.getElementById("cannot-work-submit-btn");
+    submitBtn.disabled = true;
+    submitBtn.innerText = "กำลังบันทึก...";
+
+    google.script.run.withSuccessHandler(function(response) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = "ยืนยัน";
+        if (response.success) {
+            closeCannotWorkModal();
+            document.getElementById("checkin-section").style.display = "none";
+            document.getElementById("checkin-submit-btn").style.display = "none";
+            document.getElementById("shop-select-section").style.display = "block";
+            showAppAlert("บันทึกข้อมูลเรียบร้อยแล้ว");
+        } else {
+            showAppAlert("เกิดข้อผิดพลาด: " + response.message);
+        }
+    }).withFailureHandler(function(err) {
+        submitBtn.disabled = false;
+        submitBtn.innerText = "ยืนยัน";
+        showAppAlert("ระบบขัดข้อง: " + err.message);
+    }).saveCannotWork({
+        username: currentUser ? currentUser.username : "",
+        name: currentUser ? currentUser.name : "",
+        shop: document.getElementById("selected-shop").value,
+        reason: reason
+    });
+}
+
+function handleMultipleFileSelect(inputElement, qNumber) {
+    const files = inputElement.files;
+    if (!files || files.length === 0) return;
+
+    const maxPhotos = MAX_QUESTION_PHOTOS[qNumber] || Infinity;
+    const remainingSlots = maxPhotos - questionPhotos[qNumber].length;
+    if (remainingSlots <= 0) {
+        showAppAlert(`ข้อที่ ${qNumber} เพิ่มรูปได้สูงสุด ${maxPhotos} รูป`);
+        inputElement.value = '';
+        return;
+    }
+
+    const filesToAdd = Array.from(files).slice(0, remainingSlots);
+    if (files.length > remainingSlots) {
+        showAppAlert(`ข้อที่ ${qNumber} เพิ่มรูปได้สูงสุด ${maxPhotos} รูป ระบบจะเพิ่มได้อีก ${remainingSlots} รูป`);
+    }
+
+    filesToAdd.forEach(file => {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+            // ย่อขนาด/ลดคุณภาพรูปก่อนเก็บ เพื่อลดเวลาอัปโหลดตอนกด "ส่งข้อมูลทั้งหมด"
+            compressImage(e.target.result).then(function(compressed) {
+                if (questionPhotos[qNumber].length >= maxPhotos) return;
+                questionPhotos[qNumber].push(compressed);
+                renderGallery(qNumber);
+            });
+        };
+        reader.readAsDataURL(file);
+    });
+    inputElement.value = '';
+}
+
+function renderGallery(qNumber) {
+    const container = document.getElementById(`gallery-q${qNumber}`);
+    if (!container) return;
+    
+    const addBoxBtnHTML = `
+        <label class="btn-add-box">
+            <span class="icon">📷 +</span>
+            <span class="text">เพิ่มรูปถ่าย</span>
+            <input type="file" accept="image/jpeg, image/png, image/*" class="file-input" onchange="handleMultipleFileSelect(this, ${qNumber})">
+        </label>
+    `;
+
+    container.innerHTML = '';
+
+    questionPhotos[qNumber].forEach((base64Img, index) => {
+        const wrapper = document.createElement('div');
+        wrapper.className = 'image-thumb-wrapper';
+
+        const img = document.createElement('img');
+        img.src = base64Img;
+        img.onclick = function() { openPreviewModal(base64Img); };
+
+        const removeBtn = document.createElement('button');
+        removeBtn.type = 'button';
+        removeBtn.className = 'btn-remove-thumb';
+        removeBtn.innerText = '✕';
+        removeBtn.onclick = function(e) {
+            e.stopPropagation();
+            removePhoto(qNumber, index);
+        };
+
+        wrapper.appendChild(img);
+        wrapper.appendChild(removeBtn);
+        container.appendChild(wrapper);
+    });
+
+    const maxPhotos = MAX_QUESTION_PHOTOS[qNumber] || Infinity;
+    if (questionPhotos[qNumber].length < maxPhotos) {
+        container.insertAdjacentHTML('beforeend', addBoxBtnHTML);
+    }
+}
+
+function removePhoto(qNumber, index) {
+    questionPhotos[qNumber].splice(index, 1);
+    renderGallery(qNumber);
+}
+
+// ปรับปรุง: ย่อขนาดรูปสูงสุด MAX_IMAGE_DIMENSION px ก่อนวาดลายน้ำ + ลดคุณภาพ JPEG
+// เพื่อลดขนาดไฟล์ base64 ที่ต้องส่งขึ้น Apps Script/Drive (ตัวการหลักที่ทำให้ระบบช้า/กระตุกเวลาคนใช้พร้อมกันเยอะๆ)
+const MAX_IMAGE_DIMENSION = 1280;
+const IMAGE_JPEG_QUALITY = 0.72;
+
+function drawWatermark(base64Src, imgElement, lat, lon) {
+    const img = new Image();
+    img.onload = function() {
+        const canvas = document.createElement("canvas");
+        const ctx = canvas.getContext("2d");
+
+        // คำนวณอัตราส่วนย่อขนาด (ย่อเฉพาะกรณีรูปใหญ่เกิน MAX_IMAGE_DIMENSION เท่านั้น)
+        const scale = Math.min(1, MAX_IMAGE_DIMENSION / Math.max(img.width, img.height));
+        const drawWidth = Math.round(img.width * scale);
+        const drawHeight = Math.round(img.height * scale);
+
+        canvas.width = drawWidth;
+        canvas.height = drawHeight;
+        ctx.drawImage(img, 0, 0, drawWidth, drawHeight);
+
+        const boxHeight = drawHeight * 0.22;
+        ctx.fillStyle = "rgba(0, 0, 0, 0.6)";
+        ctx.fillRect(0, drawHeight - boxHeight, drawWidth, boxHeight);
+
+        const fontSize = Math.max(14, Math.floor(drawHeight * 0.035));
+        ctx.font = `bold ${fontSize}px 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif`;
+        ctx.fillStyle = "white";
+
+        const empNameText = "ชื่อ-นามสกุล: " + (currentUser ? currentUser.name : "-");
+        const shopText = "ร้านค้า: " + document.getElementById("selected-shop").value;
+        const now = new Date();
+        const dateTimeText = "วัน เวลา: " + now.toLocaleDateString('th-TH') + " " + now.toLocaleTimeString('th-TH');
+        const gpsText = "พิกัด: Lat " + lat + " , Lon " + lon;
+
+        const startX = drawWidth * 0.05;
+        let startY = drawHeight - boxHeight + (fontSize * 1.2);
+
+        ctx.fillText(empNameText, startX, startY);
+        ctx.fillText(shopText, startX, startY + (fontSize * 1.3));
+        ctx.fillText(dateTimeText, startX, startY + (fontSize * 2.6));
+        ctx.fillText(gpsText, startX, startY + (fontSize * 3.9));
+
+        imgElement.src = canvas.toDataURL("image/jpeg", IMAGE_JPEG_QUALITY);
+        imgElement.style.display = 'block';
+        showCheckinSubmit();
+    };
+    // 🔴 กันเคสรูปจากกล้อง decode ไม่ผ่าน (พบเป็นครั้งคราวบนบางรุ่น Android) — ถ้าวาดลายน้ำไม่ได้
+    // ให้ใช้รูปต้นฉบับแสดงแทนดีกว่าปล่อยให้ค้าง ไม่มีรูปขึ้นจอเลย
+    img.onerror = function() {
+        imgElement.src = base64Src;
+        imgElement.style.display = 'block';
+        showCheckinSubmit();
+    };
+    img.src = base64Src;
+}
+
+// ฟังก์ชันย่อ/ลดคุณภาพรูปทั่วไป ใช้กับรูปในข้อ 1-10 (ที่ไม่ได้ผ่าน drawWatermark)
+function compressImage(dataUrl, maxDim, quality) {
+    maxDim = maxDim || MAX_IMAGE_DIMENSION;
+    quality = quality || IMAGE_JPEG_QUALITY;
+    return new Promise(function(resolve) {
+        const img = new Image();
+        img.onload = function() {
+            const scale = Math.min(1, maxDim / Math.max(img.width, img.height));
+            const w = Math.round(img.width * scale);
+            const h = Math.round(img.height * scale);
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            canvas.getContext("2d").drawImage(img, 0, 0, w, h);
+            resolve(canvas.toDataURL("image/jpeg", quality));
+        };
+        img.onerror = function() { resolve(dataUrl); }; // ถ้าย่อไม่ได้ ใช้รูปต้นฉบับแทนดีกว่าทำให้ฟอร์มพัง
+        img.src = dataUrl;
+    });
+}
+
+// ===========================
+// เข้าสู่ระบบด้วย PIN 4 หลัก (แทนการกรอก User/Password)
+// พนักงานแต่ละคนมี PIN (คอลัมน์รหัสผ่านเดิม) ไม่ซ้ำกันทั้งระบบ จึงไม่ต้องกรอกรหัสพนักงานอีกต่อไป
+// ===========================
+let pinValue = "";
+
+function updatePinDots() {
+    document.querySelectorAll('#pin-dots .pin-dot').forEach(function (dot, idx) {
+        dot.classList.toggle('filled', idx < pinValue.length);
+        dot.classList.remove('error');
+    });
+}
+
+function pinPressDigit(d) {
+    if (pinValue.length >= 4) return;
+    pinValue += d;
+    updatePinDots();
+    if (pinValue.length === 4) {
+        submitPin();
+    }
+}
+
+function pinBackspace() {
+    if (pinValue.length === 0) return;
+    pinValue = pinValue.slice(0, -1);
+    updatePinDots();
+    document.getElementById('pin-status-msg').innerText = "";
+}
+
+function pinShakeAndClear(message) {
+    const dotsEl = document.getElementById('pin-dots');
+    document.querySelectorAll('#pin-dots .pin-dot').forEach(function (dot) { dot.classList.add('error'); });
+    dotsEl.classList.add('shake');
+    document.getElementById('pin-status-msg').innerText = message || "PIN ไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง";
+    setTimeout(function () {
+        dotsEl.classList.remove('shake');
+        pinValue = "";
+        updatePinDots();
+    }, 400);
+}
+
+function submitPin() {
+    document.querySelectorAll('.pin-key').forEach(function (b) { b.disabled = true; });
+    document.getElementById('pin-status-msg').style.color = "#004C97";
+    document.getElementById('pin-status-msg').innerText = "กำลังตรวจสอบข้อมูล...";
+
+    google.script.run.withSuccessHandler(function(result) {
+        document.querySelectorAll('.pin-key').forEach(function (b) { b.disabled = false; });
+        document.getElementById('pin-status-msg').style.color = "#e74c3c";
+        if (result.success) {
+            currentUser = {
+                username: result.username,
+                name: result.name,
+                shops: result.shops || [],
+                shopChannels: result.shopChannels || {}, // { ชื่อร้าน: "Makro" / "TT" / "" }
+                skuMakro: result.skuMakro || [],          // รายการสินค้าจาก Sheet "SKUMakro"
+                skuTT: result.skuTT || [],                // รายการสินค้าจาก Sheet "SKUTT"
+                skuAll: result.skuAll || [],              // รายการสินค้าจาก Sheet "SKUALL" (ร้านที่ Channel ไม่ตรง Makro/TT)
+                pending: result.pending || []             // 🆕 งานค้างวันนี้ (เช็คอินแล้ว ยังไม่ส่ง)
+            };
+            document.getElementById("pin-status-msg").innerText = "";
+            document.getElementById("emp-name").innerText = currentUser.name;
+            const shopSelect = document.getElementById("selected-shop");
+            shopSelect.innerHTML = "";
+            if (currentUser.shops.length > 0) {
+                currentUser.shops.forEach(function(shopName) {
+                    const opt = document.createElement('option');
+                    opt.value = shopName;
+                    opt.textContent = shopName; // ใช้ textContent แทน innerHTML string เพื่อกัน HTML/สคริปต์แปลกปลอมจากชื่อร้าน
+                    shopSelect.appendChild(opt);
+                });
+            } else {
+                const opt = document.createElement('option');
+                opt.value = "";
+                opt.textContent = "-- ไม่พบข้อมูลร้านค้า --";
+                shopSelect.appendChild(opt);
+            }
+            document.getElementById("login-section").style.display = "none";
+            document.getElementById("shop-select-section").style.display = "block";
+            renderPendingList();
+            pinValue = "";
+        } else {
+            pinShakeAndClear(result.message);
+        }
+    }).withFailureHandler(function(err) {
+        document.querySelectorAll('.pin-key').forEach(function (b) { b.disabled = false; });
+        pinShakeAndClear("ระบบขัดข้อง: " + err.message);
+    }).verifyUserFromPin(pinValue);
+}
+
+function goToCheckinSection() {
+    const selectedShop = document.getElementById("selected-shop").value;
+    if (!selectedShop) { showAppAlert("กรุณาเลือกร้านค้าปฏิบัติงาน"); return; }
+    document.getElementById("display-selected-shop").innerText = selectedShop;
+    document.getElementById("shop-select-section").style.display = "none";
+    document.getElementById("checkin-submit-btn").style.display = "none";
+    document.getElementById("checkin-section").style.display = "block";
+}
+
+function goToQuestionPage() {
+    const photoCheck = document.getElementById("photo1").src;
+    if (!photoCheck || photoCheck.includes(window.location.host) || document.getElementById("photo1").style.display === 'none') {
+        showAppAlert("⚠️ บังคับต้องแนบรูปภาพเช็คอินตัวเองก่อนกดยืนยัน!"); return;
+    }
+    const selectedShop = document.getElementById("selected-shop").value;
+    const btn = document.getElementById("checkin-submit-btn");
+
+    // 🆕 บันทึกเช็คอิน (รูป + เวลา) ขึ้น server ทันที → ปิดแอปแล้วกลับมาทำต่อได้ ไม่ต้องถ่ายเช็คอินซ้ำ
+    btn.disabled = true;
+    showLoading("กำลังบันทึกเช็คอิน...", false);
+    const fallback = function (msg) {
+        hideLoading();
+        btn.disabled = false;
+        currentCheckin = null; // ใช้แบบเดิม: ส่งรูปเช็คอินไปพร้อมฟอร์มตอนกดส่ง
+        showAppAlert("⚠️ บันทึกเช็คอินล่วงหน้าไม่สำเร็จ" + (msg ? " (" + msg + ")" : "") +
+                     "\n\nทำแบบฟอร์มต่อได้ตามปกติ แต่ห้ามปิดแอปจนกว่าจะกดส่ง");
+        openQuestionPage_(selectedShop);
+    };
+    google.script.run.withSuccessHandler(function (res) {
+        if (!res || !res.success) { fallback(res && res.message); return; }
+        hideLoading();
+        btn.disabled = false;
+        currentCheckin = { id: res.id, shop: selectedShop, timeText: res.timeText };
+        if (currentUser) {
+            currentUser.pending = (currentUser.pending || []).filter(function (p) { return p.id !== res.id; });
+            currentUser.pending.unshift({ id: res.id, shop: selectedShop, timeText: res.timeText, photoUrl: res.photoUrl });
+        }
+        openQuestionPage_(selectedShop);
+    }).withFailureHandler(function (err) {
+        fallback(err && err.message);
+    }).saveCheckin({
+        username: currentUser ? currentUser.username : "",
+        name: currentUser ? currentUser.name : "",
+        shop: selectedShop,
+        checkinPhoto: photoCheck
+    });
+}
+
+// 🆕 เปิดหน้าแบบฟอร์ม (ใช้ทั้งเช็คอินใหม่ และกดทำงานค้างต่อ)
+function openQuestionPage_(shop) {
+    document.getElementById("page1").classList.remove("active");
+    document.getElementById("page3").classList.add("active");
+    document.getElementById("current-shop-display").innerText = shop;
+    renderSkuQuestionTable(shop);
+    const restored = restoreDraft_();
+    updateResumeBar_(restored);
+    window.scrollTo(0, 0);
+}
+
+function updateResumeBar_(restored) {
+    const bar = document.getElementById("resume-bar");
+    if (!currentCheckin) { bar.style.display = "none"; return; }
+    document.getElementById("resume-bar-text").innerText =
+        "📍 เช็คอินหน้าร้านแล้ว เวลา " + currentCheckin.timeText + " น." +
+        (restored ? "\n↩️ ดึงคำตอบที่กรอกไว้กลับมาแล้ว (รูปถ่ายต้องแนบใหม่)" : "") +
+        "\nร้านไม่ให้พกโทรศัพท์? กดพักไว้ แล้วกลับมาเข้า PIN → กด \"▶️ ทำต่อ\"";
+    bar.style.display = "block";
+}
+
+// ===========================
+// 🆕 งานค้าง: แสดงรายการ / ทำต่อ / ยกเลิก / พักไว้
+// ===========================
+function renderPendingList() {
+    const box = document.getElementById("pending-section");
+    if (!box) return;
+    const list = (currentUser && currentUser.pending) || [];
+    box.innerHTML = "";
+    if (list.length === 0) { box.style.display = "none"; return; }
+    box.style.display = "block";
+    const title = document.createElement("div");
+    title.className = "pending-title";
+    title.textContent = "📌 งานค้างวันนี้ (เช็คอินแล้ว ยังไม่ส่งแบบฟอร์ม)";
+    box.appendChild(title);
+    list.forEach(function (p) {
+        const row = document.createElement("div");
+        row.className = "pending-item";
+        const go = document.createElement("button");
+        go.type = "button";
+        go.className = "pending-resume";
+        go.textContent = "▶️ ทำต่อ: " + p.shop + " (เช็คอิน " + p.timeText + ")";
+        go.onclick = function () { resumePending(p); };
+        const del = document.createElement("button");
+        del.type = "button";
+        del.className = "pending-cancel";
+        del.title = "ยกเลิกงานค้างนี้";
+        del.textContent = "✕";
+        del.onclick = function () { cancelPending(p); };
+        row.appendChild(go);
+        row.appendChild(del);
+        box.appendChild(row);
+    });
+}
+
+function resumePending(p) {
+    const sel = document.getElementById("selected-shop");
+    if (!Array.from(sel.options).some(function (o) { return o.value === p.shop; })) {
+        const opt = document.createElement("option");
+        opt.value = p.shop;
+        opt.textContent = p.shop;
+        sel.appendChild(opt);
+    }
+    sel.value = p.shop;
+    currentCheckin = { id: p.id, shop: p.shop, timeText: p.timeText };
+    document.getElementById("checkin-section").style.display = "none";
+    document.getElementById("shop-select-section").style.display = "none";
+    openQuestionPage_(p.shop);
+}
+
+async function cancelPending(p) {
+    const ok = await showAppConfirm("ยกเลิกงานค้าง ร้าน " + p.shop + " (เช็คอิน " + p.timeText + ") ?\n\nถ้าจะทำร้านนี้อีก ต้องเช็คอินใหม่");
+    if (!ok) return;
+    showLoading("กำลังยกเลิก...", false);
+    google.script.run.withSuccessHandler(function (res) {
+        hideLoading();
+        if (res && res.success) {
+            currentUser.pending = (currentUser.pending || []).filter(function (x) { return x.id !== p.id; });
+            clearDraft_(p.id);
+            renderPendingList();
+        } else {
+            showAppAlert("ยกเลิกไม่สำเร็จ: " + (res ? res.message : ""));
+        }
+    }).withFailureHandler(function (err) {
+        hideLoading();
+        showAppAlert("ระบบขัดข้อง: " + err.message);
+    }).cancelPendingCheckin(p.id, currentUser ? currentUser.username : "");
+}
+
+async function pauseForLater() {
+    if (!currentCheckin) return;
+    saveDraft_();
+    await showAppAlert("⏸️ พักงานร้าน " + currentCheckin.shop + " ไว้แล้ว\n\nเก็บโทรศัพท์ได้เลย ทำงานเสร็จแล้วเปิดแอป → กรอก PIN → กด \"▶️ ทำต่อ\"\n\n(คำตอบที่เลือกไว้จะยังอยู่ ยกเว้นรูปถ่ายข้อ 1-13 ต้องแนบใหม่)");
+    resetSurveyOnly();
+    // ออกไปหน้า PIN (คนอื่นหยิบเครื่องมาก็ไม่เห็นข้อมูล)
+    currentUser = null;
+    document.getElementById("shop-select-section").style.display = "none";
+    document.getElementById("login-section").style.display = "block";
+    pinValue = "";
+    updatePinDots();
+    document.getElementById("pin-status-msg").innerText = "";
+}
+
+// ===========================
+// 🆕 แบบร่างคำตอบ (เก็บในเครื่อง ผูกกับเช็คอินแต่ละครั้ง) — ไม่เก็บรูปถ่ายเพราะใหญ่เกินที่เก็บในเบราว์เซอร์
+// ===========================
+const DRAFT_PREFIX_ = "chabaa_draft_";
+const DRAFT_QUESTIONS_ = [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14];
+
+function saveDraft_() {
+    if (!currentCheckin) return;
+    const d = { t: Date.now(), sku: {}, toggles: {}, qty: {}, subs: {} };
+    document.querySelectorAll('#sku-question-tbody .sku-status-select').forEach(function (s) {
+        if (s.value) d.sku[s.getAttribute('data-name')] = s.value;
+    });
+    DRAFT_QUESTIONS_.forEach(function (q) {
+        const t = document.getElementById("q" + q + "-toggle");
+        if (t) d.toggles[q] = t.checked;
+        const qs = document.getElementById("qty-q" + q);
+        if (qs && qs.value) d.qty[q] = qs.value;
+        document.querySelectorAll('input[name="q' + q + '-sub"]').forEach(function (cb, i) {
+            const dd = cb.parentElement.querySelector('select');
+            if (cb.checked || (dd && dd.value)) {
+                d.subs[q] = d.subs[q] || {};
+                d.subs[q][i] = { c: cb.checked, v: dd ? dd.value : "" };
+            }
+        });
+    });
+    try { localStorage.setItem(DRAFT_PREFIX_ + currentCheckin.id, JSON.stringify(d)); } catch (e) { /* เครื่องไม่ให้เก็บ ก็ข้ามไป */ }
+}
+
+function restoreDraft_() {
+    if (!currentCheckin) return false;
+    let d = null;
+    try { d = JSON.parse(localStorage.getItem(DRAFT_PREFIX_ + currentCheckin.id) || "null"); } catch (e) { d = null; }
+    if (!d) return false;
+    document.querySelectorAll('#sku-question-tbody .sku-status-select').forEach(function (s) {
+        const v = d.sku && d.sku[s.getAttribute('data-name')];
+        if (v) { s.value = v; applyStatusSelectColor(s); }
+    });
+    updateSkuInfo_("");
+    DRAFT_QUESTIONS_.forEach(function (q) {
+        const t = document.getElementById("q" + q + "-toggle");
+        if (t && d.toggles && (q in d.toggles)) { t.checked = !!d.toggles[q]; handleToggleChange(q); }
+        const qs = document.getElementById("qty-q" + q);
+        if (qs && d.qty && d.qty[q]) qs.value = d.qty[q];
+        const subs = (d.subs && d.subs[q]) || {};
+        document.querySelectorAll('input[name="q' + q + '-sub"]').forEach(function (cb, i) {
+            if (!subs[i]) return;
+            cb.checked = !!subs[i].c;
+            const dd = cb.parentElement.querySelector('select');
+            if (dd) dd.value = subs[i].v || "";
+        });
+    });
+    return true;
+}
+
+function clearDraft_(id) {
+    try { localStorage.removeItem(DRAFT_PREFIX_ + id); } catch (e) {}
+}
+
+// ลบแบบร่างเก่าเกิน 2 วัน + บันทึกอัตโนมัติทุกครั้งที่เปลี่ยนคำตอบ / ตอนสลับแอปหรือล็อกจอ
+(function initDraftAutosave_() {
+    try {
+        Object.keys(localStorage).forEach(function (k) {
+            if (k.indexOf(DRAFT_PREFIX_) !== 0) return;
+            const d = JSON.parse(localStorage.getItem(k) || "null");
+            if (!d || Date.now() - d.t > 2 * 24 * 3600 * 1000) localStorage.removeItem(k);
+        });
+    } catch (e) {}
+    const start = function () {
+        const form = document.getElementById("question-form");
+        if (form) form.addEventListener("change", saveDraft_);
+        document.addEventListener("visibilitychange", function () {
+            if (document.visibilityState === "hidden") saveDraft_();
+        });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", start); else start();
+})();
+
+// ปุ่มย้อนกลับหน้า 2 (แบบฟอร์มคำถาม) กลับไปหน้าเลือกสาขา โดยไม่ล้างข้อมูลที่กรอกไว้แล้ว
+function goBackFromQuestionPage() {
+    if (editWork) { const d = editWork.date; resetSurveyOnly(); openMyWork(d); return; } // 🆕 ออกจากโหมดแก้ไข
+    saveDraft_();          // 🆕 เก็บคำตอบไว้ กลับมากด "ทำต่อ" ได้
+    currentCheckin = null;
+    renderPendingList();
+    document.getElementById("page3").classList.remove("active");
+    document.getElementById("page1").classList.add("active");
+    document.getElementById("checkin-section").style.display = "none";
+    document.getElementById("checkin-submit-btn").style.display = "none";
+    document.getElementById("shop-select-section").style.display = "block";
+}
+
+// ===========================
+// ข้อที่ 6 : เช็คสินค้าขาย ชบา (ไดนามิกตาม Channel ของร้านค้าที่เลือก)
+// ร้านค้า = คอลัมน์ K, Channel = คอลัมน์ H (ของชีต Users)
+// Makro -> Sheet "SKUMakro" | TT -> Sheet "SKUTT" | อื่นๆ/ไม่ระบุ -> Sheet "SKUALL"
+// ===========================
+// 🆕 ย่อตัวหนังสือชื่อสินค้าทีละนิดจนพอดี 1 บรรทัด (ต่ำสุด 11px ยังยาวเกิน → ... แตะดูเต็ม)
+let skuFitQueue_ = [];
+function fitSkuNames_() {
+    const cells = skuFitQueue_.length ? skuFitQueue_ : Array.from(document.querySelectorAll('#sku-question-tbody td.sku-name'));
+    skuFitQueue_ = [];
+    requestAnimationFrame(function () {
+        cells.forEach(function (td) {
+            if (!td.isConnected || td.offsetParent === null) return;
+            td.style.fontSize = "";
+            let size = parseFloat(getComputedStyle(td).fontSize) || 13.5;
+            while (td.scrollWidth > td.clientWidth + 1 && size > 11) {
+                size -= 0.5;
+                td.style.fontSize = size + "px";
+            }
+        });
+    });
+}
+window.addEventListener('resize', function () { fitSkuNames_(); });
+
+function renderSkuQuestionTable(shopName, extraNames) {
+    const tbody = document.getElementById("sku-question-tbody");
+    if (!tbody) return;
+    tbody.innerHTML = "";
+
+    const channelRaw = (currentUser && currentUser.shopChannels) ? currentUser.shopChannels[shopName] : "";
+    const channel = (channelRaw || "").toString().trim().toLowerCase();
+    const skuMakro = (currentUser && currentUser.skuMakro) || [];
+    const skuTT = (currentUser && currentUser.skuTT) || [];
+    const skuAll = (currentUser && currentUser.skuAll) || [];
+
+    let items = [];
+    if (channel === "makro") {
+        items = skuMakro;
+    } else if (channel === "tt") {
+        items = skuTT;
+    } else {
+        // 🔴 แก้ไข: เดิมโชว์รวม Makro+TT (ตัดชื่อซ้ำออก) ตอนนี้ร้านที่ Channel ไม่ตรงทั้ง Makro และ TT
+        // ✅ ให้ดึงรายการจาก Sheet "SKUALL" โดยตรงแทน
+        items = skuAll;
+    }
+
+    // 🆕 โหมดแก้ไข: SKU ที่เคยตอบไว้แต่ไม่อยู่ในชุดปัจจุบันแล้ว → แสดงต่อท้ายให้แก้ได้
+    if (extraNames && extraNames.length) {
+        items = items.slice();
+        extraNames.forEach(function (n) { if (items.indexOf(n) === -1) items.push(n); });
+    }
+
+    items.forEach(function (name, idx) {
+        const tr = document.createElement('tr');
+        tr.setAttribute('data-name', name); // ใช้สำหรับค้นหา SKU
+
+        // 🆕 แสดงชื่อแบบสั้น (ตัด "ชบา " หน้าชื่อ เพราะทุกรายการเป็นชบา) — ค่าที่บันทึกยังเป็นชื่อเต็มเหมือนเดิม
+        const tdName = document.createElement('td');
+        tdName.className = 'sku-name';
+        tdName.title = name;
+        const no = document.createElement('span');
+        no.className = 'sku-no';
+        no.textContent = (idx + 1) + ".";
+        tdName.appendChild(no);
+        tdName.appendChild(document.createTextNode(" " + String(name).replace(/^ชบา\s*/, "")
+            .replace(/\s*\(\s*(\d+(?:\.\d+)?)\s*มล\.?\s*\)/g, " $1มล.")));   // "(180 มล.)" → "180มล."
+        tdName.addEventListener('click', function () { tdName.classList.toggle('expand'); });
+        tr.appendChild(tdName);
+        skuFitQueue_.push(tdName);
+
+        const tdSelect = document.createElement('td');
+        const sel = document.createElement('select');
+        sel.className = 'sku-status-select';
+        sel.setAttribute('data-name', name);
+
+        [["", "-- เลือก --", true], ["มี", "มี", false], ["ไม่ขาย", "ไม่ขาย", false], ["หมด รอสินค้าเข้า", "หมด รอสินค้าเข้า", false], ["หมด และ สต๊อคไม่ตรงระบบ", "หมด และ สต๊อคไม่ตรงระบบ", false], ["หมด / ติดบล๊อค สั่งไม่ได้", "หมด / ติดบล๊อค สั่งไม่ได้", false]].forEach(function (opt) {
+            const optionEl = document.createElement('option');
+            optionEl.value = opt[0];
+            optionEl.textContent = opt[1];
+            if (opt[2]) { optionEl.selected = true; optionEl.hidden = true; }
+            sel.appendChild(optionEl);
+        });
+
+        sel.addEventListener('change', function () { applyStatusSelectColor(sel); updateSkuInfo_(''); });
+        applyStatusSelectColor(sel);
+
+        tdSelect.appendChild(sel);
+        tr.appendChild(tdSelect);
+
+        tbody.appendChild(tr);
+    });
+    fitSkuNames_(); // 🆕
+
+    // รีเซ็ตช่องค้นหาทุกครั้งที่สร้างตารางใหม่ (เปลี่ยนร้าน)
+    const searchInput = document.getElementById("sku-search");
+    if (searchInput) searchInput.value = "";
+    filterSkuRows();
+}
+
+// ===========================
+// 🆕 ข้อ 6: ค้นหา SKU (กรองแถวตามคำค้น — ไม่สนตัวพิมพ์/ช่องว่าง, พิมพ์หลายคำคั่นด้วยเว้นวรรคได้)
+// ===========================
+function normalizeSkuText_(t) { return (t || "").toString().toLowerCase().replace(/\s+/g, ""); }
+
+function filterSkuRows() {
+    const input = document.getElementById("sku-search");
+    const q = input ? input.value.trim() : "";
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean).map(normalizeSkuText_);
+    const rows = document.querySelectorAll('#sku-question-tbody tr');
+    let shown = 0;
+    rows.forEach(function (tr) {
+        const name = normalizeSkuText_(tr.getAttribute('data-name'));
+        const ok = words.every(function (w) { return name.indexOf(w) !== -1; });
+        tr.style.display = ok ? "" : "none";
+        if (ok) shown++;
+    });
+    document.getElementById("sku-search-clear").style.display = q ? "block" : "none";
+    updateSkuInfo_(q ? `พบ ${shown} จาก ${rows.length} รายการ` : "");
+}
+
+function clearSkuSearch() {
+    const input = document.getElementById("sku-search");
+    if (input) input.value = "";
+    filterSkuRows();
+}
+
+function updateSkuInfo_(prefix) {
+    const sels = document.querySelectorAll('#sku-question-tbody .sku-status-select');
+    let answered = 0;
+    sels.forEach(function (s) { if (s.value) answered++; });
+    const info = document.getElementById("sku-search-info");
+    if (info) info.innerText = (prefix ? prefix + " · " : "") + `ตอบแล้ว ${answered}/${sels.length}`;
+}
+
+// ===========================
+// 🆕 ข้อ 6: ปุ่ม "มี ทั้งหมด"
+// - ถ้ากำลังค้นหาอยู่ → ตั้งเป็น "มี" เฉพาะรายการที่แสดงอยู่ (ผลค้นหา)
+// - รายการที่ตอบเป็น หมด/ไม่ขาย ไว้แล้ว จะถามก่อนว่าจะเขียนทับหรือไม่ (กันกดพลาดแล้วข้อมูลหมดหาย)
+// ===========================
+async function setAllSkuHave() {
+    const rows = Array.from(document.querySelectorAll('#sku-question-tbody tr'))
+        .filter(function (tr) { return tr.style.display !== "none"; });
+    if (rows.length === 0) { await showAppAlert("ไม่มีรายการสินค้าให้เลือก"); return; }
+
+    const sels = rows.map(function (tr) { return tr.querySelector('.sku-status-select'); }).filter(Boolean);
+    const other = sels.filter(function (s) { return s.value && s.value !== "มี"; });
+
+    let overwrite = false;
+    if (other.length > 0) {
+        overwrite = await showAppConfirm(
+            `มี ${other.length} รายการที่ตอบเป็น "หมด/ไม่ขาย" ไว้แล้ว\n\nกด "ยืนยัน" = เปลี่ยนเป็น "มี" ทั้งหมด\nกด "ยกเลิก" = คงค่าเดิมไว้ เปลี่ยนเฉพาะรายการที่เหลือ`);
+    }
+
+    sels.forEach(function (s) {
+        if (!s.value || s.value === "มี" || overwrite) {
+            s.value = "มี";
+            applyStatusSelectColor(s);
+        }
+    });
+    const searching = document.getElementById("sku-search").value.trim() !== "";
+    updateSkuInfo_(searching ? `ตั้ง "มี" ให้ผลค้นหา ${sels.length} รายการ` : "");
+    saveDraft_(); // 🆕
+}
+
+function handleToggleChange(qNumber) {
+    const toggleInput = document.getElementById(`q${qNumber}-toggle`);
+    const subBlock = document.getElementById(`sub-q${qNumber}`);
+    const labelText = document.getElementById(`label-q${qNumber}`);
+    if (toggleInput.checked) { 
+        labelText.innerText = "มี"; 
+        subBlock.style.display = "block"; 
+    } else { 
+        labelText.innerText = "ไม่มี"; 
+        subBlock.style.display = "none"; 
+    }
+}
+
+function getImageSrc(id) {
+    const img = document.getElementById(id);
+    if(img && img.style.display !== 'none' && img.src.startsWith('data:image')) {
+        return img.src;
+    }
+    return "";
+}
+
+// 🆕 ปิดข้อ 7-13 (พื้นที่พิเศษ) — ซ่อนจากแบบฟอร์ม ไม่ส่งค่า ไม่บังคับรูป
+//    อยากเปิดกลับมาใช้: เปลี่ยนเป็น true แล้ว Deploy ใหม่ (โค้ดข้อ 7-13 ยังอยู่ครบ)
+const SPECIAL_AREA_ENABLED_ = false;
+const Q15_PHOTO_ENABLED_ = true; // ข้อ 1-5 ถ่ายรูปเหมือนเดิม (false = ตอบแค่ มี/ไม่มี ไม่ต้องแนบรูป)
+const SPECIAL_AREA_QS_ = [8, 9, 10, 11, 12, 13, 14];
+
+(function hideSpecialArea_() {
+    if (SPECIAL_AREA_ENABLED_) return;
+    const run = function () {
+        SPECIAL_AREA_QS_.forEach(function (q) {
+            const t = document.getElementById("q" + q + "-toggle");
+            const block = t && t.closest(".question-block");
+            if (block) block.style.display = "none";
+        });
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
+
+function getSubQuestionData(qNumber) {
+    if (!SPECIAL_AREA_ENABLED_ && SPECIAL_AREA_QS_.indexOf(qNumber) !== -1) {
+        return { status: "", details: "", photos: [], qty: "" }; // ไม่ได้ถาม → เว้นว่าง (ไม่ใช่ "ไม่มี")
+    }
+    const toggleInput = document.getElementById(`q${qNumber}-toggle`);
+    const qtySelect = document.getElementById(`qty-q${qNumber}`);
+    const qtyVal = qtySelect ? qtySelect.value : "";
+
+    if (!toggleInput.checked) return { status: "ไม่มี", details: "", photos: [], qty: "" };
+
+    const checkedItems = [];
+    const checkboxes = document.querySelectorAll(`#sub-q${qNumber} input[name="q${qNumber}-sub"]:checked`);
+    
+    checkboxes.forEach(cb => {
+        const dropdown = cb.parentElement.querySelector(`select`);
+        const val = dropdown ? dropdown.value : "";
+        checkedItems.push(`${cb.value} (${val || 'ไม่ได้ระบุ'})`);
+    });
+
+    return {
+        status: "มี",
+        details: checkedItems.join(", "),
+        photos: questionPhotos[qNumber] || [],
+        qty: qtyVal
+    };
+}
+
+function showLoading(msg,ok){
+ document.getElementById('loadingPopup').style.display='flex';
+ document.getElementById('loadingIcon').style.animation=ok?'none':'spin 1s linear infinite';
+ document.getElementById('loadingIcon').innerHTML=ok?'✅':'⏳';
+ document.getElementById('loadingMsg').innerText=msg;
+}
+function hideLoading(){document.getElementById('loadingPopup').style.display='none';}
+function resetSurveyOnly(){
+ document.getElementById('page3').classList.remove('active');
+ document.getElementById('page1').classList.add('active');
+ document.getElementById('checkin-section').style.display='none';
+ document.getElementById('checkin-submit-btn').style.display='none';
+ document.getElementById('shop-select-section').style.display='block';
+ document.getElementById('question-form').reset();
+ document.querySelectorAll('.captured-img').forEach(i=>{i.src='';i.style.display='none';});
+ document.querySelectorAll('.sub-question').forEach(s=>s.style.display='none');
+ document.querySelectorAll('.toggle-label').forEach(l=>l.innerText='ไม่มี');
+ 
+ for (const i of [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14]) {
+     questionPhotos[i] = [];
+     renderGallery(i);
+ }
+
+ const skuTbody = document.getElementById('sku-question-tbody');
+ if (skuTbody) skuTbody.innerHTML = '';
+ clearSkuSearch();
+
+ // 🆕 ออกจากงานนี้ → กลับไปหน้าเลือกร้านพร้อมรายการงานค้างล่าสุด
+ currentCheckin = null;
+ document.getElementById('resume-bar').style.display = 'none';
+ renderPendingList();
+
+ // 🆕 ออกจากโหมดแก้ไข
+ editWork = null;
+ document.getElementById('edit-bar').style.display = 'none';
+ document.getElementById('submit-btn').innerText = 'ส่งข้อมูลทั้งหมด';
+ document.querySelectorAll('.old-photo-note').forEach(function (n) { n.remove(); });
+}
+
+async function submitForm() {
+    // บังคับตอบให้ครบทุกรายการ: ข้อ 6-7 (รายการสินค้าไดนามิกตาม Channel ของร้านค้า)
+    const skuSelects = document.querySelectorAll('#sku-question-tbody .sku-status-select');
+    for (let i = 0; i < skuSelects.length; i++) {
+        const el = skuSelects[i];
+        if (!el.value) {
+            await showAppAlert(`⚠️ กรุณาเลือกสถานะสินค้า "ข้อที่ 6 : เช็คสินค้าขาย ชบา" ให้ครบทุกรายการ (ยังไม่ได้ตอบรายการที่ ${i + 1})`);
+            clearSkuSearch(); // ถ้าแถวที่ยังไม่ตอบถูกซ่อนจากการค้นหา ให้โชว์ก่อนเลื่อนไปหา
+            el.scrollIntoView({ behavior: "smooth", block: "center" });
+            el.focus();
+            return;
+        }
+    }
+
+    // 📌 ข้อ 7 ไม่มีให้ในแบบฟอร์ม จึงเลขข้อที่แสดงผลไล่ต่อเนื่องไม่กระโดด (id ภายใน q8-q14 ยังใช้ของเดิม
+    // เพื่อไม่กระทบโค้ดส่วนอื่น แต่เลขที่โชว์ให้พนักงานเห็นจะขยับลง 1 จากเลข id ภายใน)
+    const QUESTION_DISPLAY_NUMBER_ = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 8: 7, 9: 8, 10: 9, 11: 10, 12: 11, 13: 12, 14: 13 };
+    for (const i of [1, 2, 3, 4, 5, 8, 9, 10, 11, 12, 13, 14]) {
+        const toggle = document.getElementById(`q${i}-toggle`);
+        if (!Q15_PHOTO_ENABLED_ && i <= 5) continue;          // 🆕 ข้อ 1-5 ไม่บังคับรูป
+        const oldN = (editWork && editWork.oldPhotos[i]) || 0; // 🆕 โหมดแก้ไข: รูปเดิมนับด้วย
+        if (toggle && toggle.checked && questionPhotos[i].length === 0 && oldN === 0) {
+            await showAppAlert(`⚠️ ข้อที่ ${QUESTION_DISPLAY_NUMBER_[i]} เลือกสถานะเป็น "มี" กรุณาแนบรูปภาพอย่างน้อย 1 รูปประกอบข้อนี้ด้วยครับ`);
+            return;
+        }
+    }
+
+    // 🔴 แก้บั๊ก: เดิมใช้ window.confirm() ซึ่งถูกเบราว์เซอร์บล็อกแบบเงียบๆ เมื่อรันใน iframe ของ Apps Script
+    // (คืนค่า false ทันทีโดยไม่โชว์กล่องข้อความเลย) ทำให้กดปุ่ม "ส่งข้อมูลทั้งหมด" แล้วเหมือนไม่มีอะไรเกิดขึ้น
+    // ✅ เปลี่ยนมาใช้ showAppConfirm() ที่เป็น modal ของเราเอง พร้อม await ผลลัพธ์จริงจากผู้ใช้
+    const confirmed = await showAppConfirm(editWork
+        ? "ยืนยันบันทึกการแก้ไขงาน ร้าน " + editWork.shop + " ใช่หรือไม่?\n(แก้ทับงานเดิม ไม่เพิ่มงานใหม่)"
+        : "ยืนยันการส่งแบบสอบถามทั้งหมดใช่หรือไม่?");
+    if (!confirmed) return;
+
+    const submitBtn = document.getElementById("submit-btn");
+    submitBtn.innerText = "กำลังส่งข้อมูลเข้าหลังบ้าน...";
+    showLoading("กำลังส่งข้อมูล...",false);
+    submitBtn.disabled = true;
+
+    const p1 = document.getElementById(`q1-toggle`).checked ? questionPhotos[1] : [];
+    const p2 = document.getElementById(`q2-toggle`).checked ? questionPhotos[2] : [];
+    const p3 = document.getElementById(`q3-toggle`).checked ? questionPhotos[3] : [];
+    const p4 = document.getElementById(`q4-toggle`).checked ? questionPhotos[4] : [];
+    const p5 = document.getElementById(`q5-toggle`).checked ? questionPhotos[5] : [];
+
+    const q8Data = getSubQuestionData(8);
+    const q9Data = getSubQuestionData(9);
+    const q10Data = getSubQuestionData(10);
+    const q11Data = getSubQuestionData(11);
+    const q12Data = getSubQuestionData(12);
+    const q13Data = getSubQuestionData(13);
+    const q14Data = getSubQuestionData(14);
+
+    // ข้อ 6-7: รายการสินค้าไดนามิกตาม Channel ของร้านค้า -> เก็บเป็น { ชื่อสินค้า: สถานะ }
+    const skuStatus = {};
+    document.querySelectorAll('#sku-question-tbody .sku-status-select').forEach(function (el) {
+        const name = el.getAttribute('data-name');
+        if (name) skuStatus[name] = el.value;
+    });
+
+    const formData = {
+        username: currentUser ? currentUser.username : "",
+        name: currentUser ? currentUser.name : "",
+        shop: document.getElementById("selected-shop").value,
+        // 🆕 มีเช็คอินบน server แล้ว → ส่งแค่ ID (ไม่ส่งรูปซ้ำ) / ถ้าบันทึกล่วงหน้าไม่สำเร็จ → ส่งรูปแบบเดิม
+        checkinId: currentCheckin ? currentCheckin.id : "",
+        checkinPhoto: currentCheckin ? "" : getImageSrc("photo1"),
+        q1Photo: p1,
+        q2Photo: p2,
+        q3Photo: p3,
+        q4Photo: p4,
+        q5Photo: p5,
+        // คำตอบข้อ 1-5 (มี/ไม่มี) — ส่งเฉพาะตอนปิดการถ่ายรูปข้อ 1-5 (ตอนนี้เปิดอยู่ → ไม่ส่ง ชีตเหมือนเดิม)
+        q1Status: Q15_PHOTO_ENABLED_ ? "" : (document.getElementById("q1-toggle").checked ? "มี" : "ไม่มี"),
+        q2Status: Q15_PHOTO_ENABLED_ ? "" : (document.getElementById("q2-toggle").checked ? "มี" : "ไม่มี"),
+        q3Status: Q15_PHOTO_ENABLED_ ? "" : (document.getElementById("q3-toggle").checked ? "มี" : "ไม่มี"),
+        q4Status: Q15_PHOTO_ENABLED_ ? "" : (document.getElementById("q4-toggle").checked ? "มี" : "ไม่มี"),
+        q5Status: Q15_PHOTO_ENABLED_ ? "" : (document.getElementById("q5-toggle").checked ? "มี" : "ไม่มี"),
+        q8Status: q8Data.status, q8Details: q8Data.details, q8Photo: q8Data.photos, q8Qty: q8Data.qty,
+        q9Status: q9Data.status, q9Details: q9Data.details, q9Photo: q9Data.photos, q9Qty: q9Data.qty,
+        q10Status: q10Data.status, q10Details: q10Data.details, q10Photo: q10Data.photos, q10Qty: q10Data.qty,
+        q11Status: q11Data.status, q11Details: q11Data.details, q11Photo: q11Data.photos, q11Qty: q11Data.qty,
+        q12Status: q12Data.status, q12Details: q12Data.details, q12Photo: q12Data.photos, q12Qty: q12Data.qty,
+        q13Status: q13Data.status, q13Details: q13Data.details, q13Photo: q13Data.photos, q13Qty: q13Data.qty,
+        q14Status: q14Data.status, q14Details: q14Data.details, q14Photo: q14Data.photos, q14Qty: q14Data.qty,
+        skuStatus: skuStatus
+    };
+
+    // 🆕 โหมดแก้ไข → บันทึกทับงานเดิม
+    if (editWork) {
+        formData.row = editWork.row;
+        formData.skipSpecial = !SPECIAL_AREA_ENABLED_; // 🆕 ข้อ 7-13 ปิดอยู่ → ไม่แตะคำตอบเดิมของงานที่ส่งไปแล้ว
+        formData.timeMs = editWork.timeMs;
+        for (let i = 1; i <= 5; i++) formData["q" + i + "On"] = document.getElementById("q" + i + "-toggle").checked;
+        formData.q15NoPhoto = !Q15_PHOTO_ENABLED_;
+        const backDate = editWork.date;
+        google.script.run.withSuccessHandler(function (res) {
+            submitBtn.disabled = false;
+            if (res && res.success) {
+                showLoading(res.changed ? "บันทึกการแก้ไขเรียบร้อย" : "ไม่มีข้อมูลเปลี่ยน", true);
+                setTimeout(function () { hideLoading(); resetSurveyOnly(); openMyWork(backDate); }, 1300);
+            } else {
+                submitBtn.innerText = "💾 บันทึกการแก้ไข";
+                hideLoading();
+                showAppAlert("แก้ไขไม่สำเร็จ: " + (res ? res.message : ""));
+            }
+        }).withFailureHandler(function (err) {
+            submitBtn.innerText = "💾 บันทึกการแก้ไข";
+            submitBtn.disabled = false;
+            hideLoading();
+            showAppAlert("ระบบขัดข้อง: " + err.message);
+        }).updateMyWork(formData);
+        return;
+    }
+
+    google.script.run.withSuccessHandler(function(response) {
+        submitBtn.innerText = "ส่งข้อมูลทั้งหมด";
+        submitBtn.disabled = false;
+        if(response.success) {
+            if (currentCheckin) {   // 🆕 ปิดงานค้างฝั่งหน้าเว็บ + ลบแบบร่าง
+                const doneId = currentCheckin.id;
+                clearDraft_(doneId);
+                if (currentUser) currentUser.pending = (currentUser.pending || []).filter(function (x) { return x.id !== doneId; });
+            }
+            showLoading("ส่งข้อมูลเรียบร้อย",true);
+            setTimeout(function(){hideLoading();resetSurveyOnly();},1500);
+        }
+        else {
+            hideLoading();
+            showAppAlert("เกิดข้อผิดพลาด: " + response.message);
+        }
+    }).withFailureHandler(function(err) {
+        submitBtn.innerText = "ส่งข้อมูลทั้งหมด";
+        submitBtn.disabled = false;
+        hideLoading();
+        showAppAlert("ระบบขัดข้องไม่สามารถส่งข้อมูลได้: " + err.message);
+    }).saveDataToSheet(formData); 
+}
+
+// ===========================
+// 🆕 งานของฉัน / แก้ไขงานที่ส่ง
+// ===========================
+function mwToday_() {
+    const d = new Date();
+    return d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+}
+function mwEsc_(s) {
+    return String(s == null ? "" : s).replace(/[&<>"']/g, function (c) {
+        return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c];
+    });
+}
+function mwShowPage_(id) {
+    document.querySelectorAll(".page").forEach(function (p) { p.classList.remove("active"); });
+    document.getElementById(id).classList.add("active");
+    window.scrollTo(0, 0);
+}
+
+function openMyWork(dateStr) {
+    if (!currentUser) return;
+    const nm = currentUser.name || "";
+    document.getElementById("mw-emp").innerText = nm.indexOf(currentUser.username) === 0 ? nm : (currentUser.username + " " + nm).trim();
+    const inp = document.getElementById("mw-date");
+    inp.max = mwToday_();
+    mwShowPage_("page-mywork");
+    loadMyWork(dateStr || mwToday_());
+}
+
+function closeMyWork() {
+    mwShowPage_("page1");
+    document.getElementById("checkin-section").style.display = "none";
+    document.getElementById("shop-select-section").style.display = "block";
+    renderPendingList();
+}
+
+function shiftMyWorkDate(n) {
+    const v = document.getElementById("mw-date").value || mwToday_();
+    const p = v.split("-").map(Number);
+    const d = new Date(p[0], p[1] - 1, p[2] + n);
+    const s = d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+    if (s > mwToday_()) return;
+    loadMyWork(s);
+}
+
+function loadMyWork(dateStr) {
+    document.getElementById("mw-date").value = dateStr;
+    document.getElementById("mw-summary").innerHTML = "";
+    document.getElementById("mw-list").innerHTML = '<div class="mw-empty">⏳ กำลังโหลด...</div>';
+    google.script.run.withSuccessHandler(function (res) {
+        if (!res || !res.success) {
+            document.getElementById("mw-list").innerHTML = '<div class="mw-empty">โหลดไม่สำเร็จ: ' + mwEsc_(res ? res.message : "") + '</div>';
+            return;
+        }
+        renderMyWork(res);
+    }).withFailureHandler(function (err) {
+        document.getElementById("mw-list").innerHTML = '<div class="mw-empty">ระบบขัดข้อง: ' + mwEsc_(err.message) + '</div>';
+    }).getMyWork(currentUser.username, dateStr);
+}
+
+function renderMyWork(res) {
+    const s = res.summary;
+    const p = res.date.split("-");
+    const base = s.have + s.oos;
+    const oosPct = base ? (s.oos / base * 100).toFixed(1) : "0.0";
+    document.getElementById("mw-summary").innerHTML =
+        '<div class="mw-summary"><h4>สรุปวันที่ ' + p[2] + "/" + p[1] + "/" + p[0] + '</h4>' +
+        '<div class="mw-grid">' +
+        '<div class="mw-tile"><b>' + s.submits + '</b><span>ครั้งที่ส่งงาน</span></div>' +
+        '<div class="mw-tile"><b>' + s.shops + '</b><span>ร้านที่ทำงาน</span></div>' +
+        '<div class="mw-tile"><b>' + s.cannot + '</b><span>ไม่สามารถทำงาน</span></div>' +
+        '<div class="mw-tile have"><b>' + s.have + '</b><span>SKU มี</span></div>' +
+        '<div class="mw-tile notsell"><b>' + s.notsell + '</b><span>SKU ไม่ขาย</span></div>' +
+        '<div class="mw-tile oos"><b>' + s.oos + '</b><span>SKU หมด</span></div>' +
+        '</div>' +
+        '<div class="mw-note">OOS = หมด ÷ (มี + หมด) = ' + s.oos + ' ÷ (' + s.have + ' + ' + s.oos + ') = <b>' + oosPct + '%</b></div>' +
+        '<div class="mw-note">✏️ แก้ไขงานย้อนหลังได้ ' + res.editDays + ' วัน (นับวันนี้)</div></div>';
+
+    const list = document.getElementById("mw-list");
+    list.innerHTML = "";
+    if (!res.items.length) { list.innerHTML = '<div class="mw-empty">ไม่มีงานที่ส่งในวันนี้</div>'; return; }
+    res.items.forEach(function (it) {
+        const ok = it.work === "ทำงานปกติ";
+        const card = document.createElement("div");
+        card.className = "mw-item";
+        let html = '<div class="mw-title">' + mwEsc_(it.timeText) + " · " + mwEsc_(it.shop) + '</div>' +
+            '<span class="mw-badge ' + (ok ? "ok" : "no") + '">' + mwEsc_(it.work) + (ok ? "" : " · " + mwEsc_(it.reason)) + '</span>';
+        if (ok) {
+            html += '<div class="mw-line">SKU: มี ' + it.sku.have + ' · ไม่ขาย ' + it.sku.notsell + ' · หมด ' + it.sku.oos + '</div>' +
+                    '<div class="mw-line">เช็คอิน ' + (it.photos.checkin ? "✓" : "✗") +
+                    (it.q15 || []).map(function (st, i) { return " · ข้อ" + (i + 1) + " " + (st === "มี" ? "✓" : "✗"); }).join("") + '</div>';
+        }
+        card.innerHTML = html;
+        if (ok) {
+            const act = document.createElement("div");
+            act.className = "mw-actions";
+            const v = document.createElement("button");
+            v.type = "button"; v.className = "mw-view"; v.textContent = "🔍 ดูรายละเอียด";
+            v.onclick = function () { openWorkDetail(it); };
+            const e = document.createElement("button");
+            e.type = "button"; e.className = "mw-edit"; e.textContent = it.canEdit ? "✏️ แก้ไขงานนี้" : "🔒 เกินเวลาแก้ไข";
+            e.disabled = !it.canEdit;
+            e.onclick = function () { startEditWork(it); };
+            act.appendChild(v); act.appendChild(e);
+            card.appendChild(act);
+        }
+        list.appendChild(card);
+    });
+}
+
+function fetchWorkDetail_(it, cb) {
+    showLoading("กำลังโหลดรายละเอียด...", false);
+    google.script.run.withSuccessHandler(function (d) {
+        hideLoading();
+        if (!d || !d.success) { showAppAlert("โหลดไม่สำเร็จ: " + (d ? d.message : "")); return; }
+        cb(d);
+    }).withFailureHandler(function (err) {
+        hideLoading();
+        showAppAlert("ระบบขัดข้อง: " + err.message);
+    }).getMyWorkDetail(currentUser.username, it.row, it.timeMs);
+}
+
+function openWorkDetail(it) {
+    fetchWorkDetail_(it, function (d) {
+        const links = function (arr) {
+            if (!arr || !arr.length) return "-";
+            return arr.map(function (u, i) { return '<a href="' + mwEsc_(u) + '" target="_blank" rel="noopener">รูป' + (i + 1) + '</a>'; }).join(" ");
+        };
+        let h = '<h3 style="margin-top:0;">' + mwEsc_(d.timeText) + " · " + mwEsc_(d.shop) + '</h3>';
+        h += '<h4>เช็คอิน / ข้อ 1-5</h4><table><tr><td>เช็คอิน</td><td>' + links(d.photos.checkin) + '</td></tr>';
+        for (let i = 1; i <= 5; i++) {
+            const st = (d.q15 && d.q15[i]) || "-";
+            h += '<tr><td>ข้อ ' + i + '</td><td><b>' + mwEsc_(st) + '</b>' + ((d.photos[i] || []).length ? ' ' + links(d.photos[i]) : '') + '</td></tr>';
+        }
+        h += '</table>';
+        const cnt = { have: 0, notsell: 0, oos: 0 };
+        let rows = "";
+        d.sku.forEach(function (x) {
+            const st = x[1];
+            const color = st === "มี" ? "#1E7B34" : (st === "ไม่ขาย" ? "#C0392B" : (st.indexOf("หมด") === 0 ? "#B7950B" : "#555"));
+            if (st === "มี") cnt.have++; else if (st === "ไม่ขาย") cnt.notsell++; else if (st.indexOf("หมด") === 0) cnt.oos++;
+            rows += '<tr><td>' + mwEsc_(x[0]) + '</td><td style="color:' + color + ';white-space:nowrap;"><b>' + mwEsc_(st) + '</b></td></tr>';
+        });
+        h += '<h4>ข้อ 6 เช็คสินค้าขาย (มี ' + cnt.have + ' · ไม่ขาย ' + cnt.notsell + ' · หมด ' + cnt.oos + ')</h4><table>' + (rows || '<tr><td>-</td></tr>') + '</table>';
+        const spKeys = Object.keys(d.special).filter(function (q) { return d.special[q].status; });
+        if (spKeys.length) h += '<h4>ข้อ 7-13 พื้นที่พิเศษ</h4><table>';
+        spKeys.forEach(function (q) {
+            const sp = d.special[q];
+            const g = Object.keys(sp.groups).map(function (k) { return mwEsc_(k) + " (" + mwEsc_(sp.groups[k]) + ")"; }).join(", ");
+            h += '<tr><td>' + mwEsc_(sp.title) + '</td><td><b>' + mwEsc_(sp.status || "-") + '</b>' +
+                 (sp.status === "มี" ? '<br>รวม: ' + mwEsc_(sp.qty || "-") + (g ? '<br>' + g : '') + '<br>' + links(d.photos[q]) : '') + '</td></tr>';
+        });
+        if (spKeys.length) h += '</table>';
+        document.getElementById("mwDetailBody").innerHTML = h;
+        document.getElementById("mwDetailModal").style.display = "flex";
+    });
+}
+
+function closeWorkDetail() { document.getElementById("mwDetailModal").style.display = "none"; }
+
+function startEditWork(it) {
+    fetchWorkDetail_(it, function (d) {
+        if (!d.canEdit) { showAppAlert("งานนี้เกินระยะเวลาแก้ไขแล้ว"); return; }
+        resetSurveyOnly();
+        currentCheckin = null;
+        editWork = { row: d.row, timeMs: d.timeMs, shop: d.shop, date: d.date, oldPhotos: {} };
+
+        const sel = document.getElementById("selected-shop");
+        if (!Array.from(sel.options).some(function (o) { return o.value === d.shop; })) {
+            const opt = document.createElement("option");
+            opt.value = d.shop; opt.textContent = d.shop;
+            sel.appendChild(opt);
+        }
+        sel.value = d.shop;
+
+        mwShowPage_("page3");
+        document.getElementById("current-shop-display").innerText = d.shop;
+        document.getElementById("resume-bar").style.display = "none";
+
+        // ข้อ 6
+        const skuMap = {};
+        d.sku.forEach(function (x) { skuMap[x[0]] = x[1]; });
+        renderSkuQuestionTable(d.shop, Object.keys(skuMap));
+        document.querySelectorAll('#sku-question-tbody .sku-status-select').forEach(function (s) {
+            const v = skuMap[s.getAttribute('data-name')];
+            if (v) { s.value = v; applyStatusSelectColor(s); }
+        });
+        updateSkuInfo_("");
+
+        // ข้อ 1-5 (🆕 ใช้สถานะ มี/ไม่มี ที่บันทึกไว้ งานเก่าไม่มีสถานะ → มีรูป = มี)
+        for (let i = 1; i <= 5; i++) {
+            const n = (d.photos[i] || []).length;
+            editWork.oldPhotos[i] = n;
+            document.getElementById("q" + i + "-toggle").checked = d.q15 ? d.q15[i] === "มี" : n > 0;
+            handleToggleChange(i);
+        }
+        // ข้อ 7-13
+        Object.keys(d.special).forEach(function (q) {
+            const sp = d.special[q];
+            editWork.oldPhotos[q] = (d.photos[q] || []).length;
+            const t = document.getElementById("q" + q + "-toggle");
+            if (t) { t.checked = sp.status === "มี"; handleToggleChange(Number(q)); }
+            const qs = document.getElementById("qty-q" + q);
+            if (qs) qs.value = sp.qty || "";
+            document.querySelectorAll('input[name="q' + q + '-sub"]').forEach(function (cb) {
+                const v = sp.groups[cb.value];
+                cb.checked = !!v;
+                const dd = cb.parentElement.querySelector('select');
+                if (dd) dd.value = v || "";
+            });
+        });
+        // บอกจำนวนรูปเดิมใต้แต่ละข้อ
+        Object.keys(editWork.oldPhotos).forEach(function (q) {
+            const n = editWork.oldPhotos[q];
+            const g = document.getElementById("gallery-q" + q);
+            if (!g || !n) return;
+            const note = document.createElement("div");
+            note.className = "old-photo-note";
+            note.textContent = "📎 รูปเดิม " + n + " รูป (เก็บไว้) — แนบเพิ่มได้ / ปิดสวิตช์เป็น \"ไม่มี\" = ลบรูปเดิมข้อนี้";
+            g.parentElement.insertBefore(note, g);
+        });
+
+        const bar = document.getElementById("edit-bar");
+        bar.innerText = "✏️ กำลังแก้ไขงานที่ส่งเมื่อ " + d.timeText + "\nบันทึกแล้วจะแก้ทับงานเดิม (ไม่เพิ่มงานใหม่) · รูปเช็คอินแก้ไม่ได้";
+        bar.style.display = "block";
+        document.getElementById("submit-btn").innerText = "💾 บันทึกการแก้ไข";
+    });
+}
+
+// ===========================
+// สีพื้นหลัง select "สถานะสินค้า" (ข้อที่ 6 ชบา และ ข้อที่ 7 กู๊ดเมท & โอฉะซัง)
+// มี = เขียว/ตัวหนังสือดำ, ไม่ขาย = แดง/ตัวหนังสือขาว, หมด (และสถานะย่อยของหมด) = เหลือง/ตัวหนังสือดำ
+// ===========================
+function applyStatusSelectColor(sel) {
+    const styleMap = {
+        'มี':    { bg: '#2ecc71', color: '#000000' },
+        'ไม่ขาย': { bg: '#e74c3c', color: '#ffffff' },
+        'หมด รอสินค้าเข้า':          { bg: '#f1c40f', color: '#000000' },
+        'หมด และ สต๊อคไม่ตรงระบบ':   { bg: '#f1c40f', color: '#000000' },
+        'หมด / หลุดแพลน':           { bg: '#f1c40f', color: '#000000' },
+        'หมด / ติดบล๊อค สั่งไม่ได้': { bg: '#f1c40f', color: '#000000' }
+    };
+    const s = styleMap[sel.value];
+    if (s) {
+        sel.style.backgroundColor = s.bg;
+        sel.style.color = s.color;
+    } else {
+        sel.style.backgroundColor = '';
+        sel.style.color = '';
+    }
+}
+
+function initStatusSelectColors() {
+    // หมายเหตุ: select ของข้อ 6-7 (class="sku-status-select") ถูกสร้างแบบไดนามิก
+    // และผูก event + สีไว้ตอนสร้างใน renderSkuQuestionTable() แล้ว ไม่ต้องมาวนซ้ำที่นี่
+    document.querySelectorAll('select[id^="chabaa"], select[id^="goodmate"]').forEach(function (sel) {
+        applyStatusSelectColor(sel);
+        sel.addEventListener('change', function () {
+            applyStatusSelectColor(sel);
+        });
+    });
+}
+
+if (document.readyState === 'loading') {
+    document.addEventListener('DOMContentLoaded', initStatusSelectColors);
+} else {
+    initStatusSelectColors();
+}
+</script>
+
+
+<!-- =============================================================================================
+     🆕 (27 พ.ย.) กล้องสดในแอป — บังคับถ่ายจากกล้องเท่านั้น (เลือกรูปจากแกลเลอรีไม่ได้) + สลับกล้องหน้า/หลัง
+     ทุกปุ่ม "📷" เดิม (เช็คอิน / เพิ่มรูปถ่าย ข้อ 1-13) จะเปิดหน้าต่างกล้องนี้แทน แล้วส่งรูปเข้าฟังก์ชันเดิมทุกอย่าง
+     ปิดฟีเจอร์นี้: ตั้ง LIVE_CAMERA_ONLY = false
+     ============================================================================================= -->
+<style>
+#liveCamModal { display: none; position: fixed; inset: 0; background: #000; z-index: 20000; flex-direction: column; }
+#liveCamModal.open { display: flex; }
+#liveCamModal .lc-top { display: flex; align-items: center; justify-content: space-between; padding: 12px 16px; color: #fff; font-size: 16px; font-weight: bold; }
+#liveCamModal .lc-top button { width: 44px !important; height: 44px; margin: 0 !important; padding: 0 !important; border-radius: 50%; background: rgba(255,255,255,.15) !important; color: #fff; font-size: 20px; box-shadow: none !important; }
+#liveCamModal .lc-view { flex: 1; position: relative; overflow: hidden; display: flex; align-items: center; justify-content: center; }
+#liveCamVideo { width: 100%; height: 100%; object-fit: contain; background: #000; }
+#liveCamVideo.mirror { transform: scaleX(-1); }
+#liveCamModal .lc-flash { position: absolute; inset: 0; background: #fff; opacity: 0; pointer-events: none; transition: opacity .15s; }
+#liveCamModal .lc-flash.on { opacity: .8; }
+#liveCamModal .lc-bottom { display: flex; align-items: center; justify-content: space-around; padding: 18px 16px 28px; }
+#liveCamModal .lc-side { width: 64px !important; height: 64px; margin: 0 !important; padding: 0 !important; border-radius: 50%; background: rgba(255,255,255,.15) !important; color: #fff; font-size: 26px; box-shadow: none !important; }
+#liveCamModal .lc-side:disabled { visibility: hidden; }
+#liveCamShutter { width: 78px !important; height: 78px; margin: 0 !important; padding: 0 !important; border-radius: 50%; background: #fff !important; border: 6px solid rgba(255,255,255,.45); box-shadow: 0 0 0 3px #fff !important; }
+#liveCamShutter:disabled { opacity: .4; }
+#liveCamModal .lc-error { display: none; position: absolute; left: 16px; right: 16px; top: 50%; transform: translateY(-50%); background: #fff; border-radius: 14px; padding: 18px; text-align: center; color: #333; font-size: 15px; line-height: 1.5; }
+#liveCamModal .lc-error button { margin-top: 12px !important; }
+#liveCamModal .lc-hint { color: #cfd8e3; font-size: 13px; text-align: center; padding: 0 16px 6px; }
+</style>
+
+<div id="liveCamModal" role="dialog" aria-label="กล้องถ่ายรูป">
+    <div class="lc-top">
+        <span id="liveCamTitle">📷 ถ่ายรูป</span>
+        <button type="button" onclick="closeLiveCamera()" aria-label="ปิดกล้อง">✕</button>
+    </div>
+    <div class="lc-view">
+        <video id="liveCamVideo" playsinline autoplay muted></video>
+        <div class="lc-flash" id="liveCamFlash"></div>
+        <div class="lc-error" id="liveCamError">
+            <div id="liveCamErrorText"></div>
+            <button type="button" style="background-color:#3498db;" onclick="useDeviceCameraFallback()">📷 เปิดกล้องของเครื่องแทน</button>
+        </div>
+    </div>
+    <div class="lc-hint">ถ่ายจากกล้องเท่านั้น · กด 🔄 เพื่อสลับกล้องหน้า/หลัง</div>
+    <div class="lc-bottom">
+        <button type="button" class="lc-side" id="liveCamSwitch" onclick="switchLiveCamera()" aria-label="สลับกล้อง">🔄</button>
+        <button type="button" id="liveCamShutter" onclick="takeLivePhoto()" aria-label="ถ่ายรูป"></button>
+        <button type="button" class="lc-side" disabled aria-hidden="true"></button>
+    </div>
+</div>
+
+<script>
+const LIVE_CAMERA_ONLY = true;
+let liveCamInput = null, liveCamStream = null, liveCamFacing = "environment", liveCamBusy = false;
+
+// ดักการกดปุ่มเลือกรูปทุกปุ่ม (รวมปุ่มที่สร้างทีหลัง) → เปิดกล้องสดแทนหน้าต่างเลือกไฟล์
+document.addEventListener("click", function (ev) {
+    const inp = ev.target;
+    if (!LIVE_CAMERA_ONLY) return;
+    if (!(inp instanceof HTMLInputElement) || inp.type !== "file" || !inp.classList.contains("file-input")) return;
+    if (inp.dataset.allowNative === "1") { inp.dataset.allowNative = ""; return; }   // ทางสำรองเมื่อกล้องในแอปเปิดไม่ได้
+    ev.preventDefault();
+    openLiveCamera(inp);
+}, true);
+
+function isCheckinInput_(inp) {
+    return String(inp.getAttribute("onchange") || "").indexOf("photo1") !== -1;
+}
+
+function openLiveCamera(inp) {
+    liveCamInput = inp;
+    const checkin = isCheckinInput_(inp);
+    let saved = null;
+    try { saved = localStorage.getItem(checkin ? "chabaa_cam_checkin" : "chabaa_cam_photo"); } catch (e) {}
+    liveCamFacing = saved || (checkin ? "user" : "environment");   // เช็คอิน = กล้องหน้า (ถ่ายตัวเองกับหน้าร้าน)
+    document.getElementById("liveCamTitle").textContent = checkin ? "📷 ถ่ายรูปเช็คอิน" : "📷 ถ่ายรูป";
+    document.getElementById("liveCamError").style.display = "none";
+    document.getElementById("liveCamModal").classList.add("open");
+    startLiveCamera_();
+}
+
+function stopLiveStream_() {
+    if (liveCamStream) { liveCamStream.getTracks().forEach(function (t) { t.stop(); }); liveCamStream = null; }
+    const v = document.getElementById("liveCamVideo");
+    if (v) v.srcObject = null;
+}
+
+function closeLiveCamera() {
+    stopLiveStream_();
+    document.getElementById("liveCamModal").classList.remove("open");
+    liveCamInput = null;
+}
+
+function showLiveCamError_(msg) {
+    document.getElementById("liveCamErrorText").textContent = msg;
+    document.getElementById("liveCamError").style.display = "block";
+    document.getElementById("liveCamShutter").disabled = true;
+    document.getElementById("liveCamSwitch").disabled = true;
+}
+
+function startLiveCamera_() {
+    stopLiveStream_();
+    const shutter = document.getElementById("liveCamShutter");
+    const sw = document.getElementById("liveCamSwitch");
+    shutter.disabled = true;
+    if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        showLiveCamError_("เบราว์เซอร์นี้เปิดกล้องในแอปไม่ได้\nแนะนำให้เปิดแอปผ่าน Chrome (Android) หรือ Safari (iPhone)");
+        return;
+    }
+    navigator.mediaDevices.getUserMedia({
+        video: { facingMode: { ideal: liveCamFacing }, width: { ideal: 1920 }, height: { ideal: 1080 } },
+        audio: false
+    }).then(function (stream) {
+        if (!document.getElementById("liveCamModal").classList.contains("open")) {   // ปิดไปก่อนกล้องพร้อม
+            stream.getTracks().forEach(function (t) { t.stop(); });
+            return;
+        }
+        liveCamStream = stream;
+        const v = document.getElementById("liveCamVideo");
+        v.srcObject = stream;
+        v.classList.toggle("mirror", liveCamFacing === "user");
+        v.play().catch(function () {});
+        shutter.disabled = false;
+        sw.disabled = false;   // แสดงปุ่มสลับกล้องเสมอ (เครื่องที่มีกล้องเดียว กดแล้วจะได้กล้องเดิม)
+    }).catch(function (err) {
+        const name = err && err.name;
+        showLiveCamError_(name === "NotAllowedError"
+            ? "ยังไม่ได้อนุญาตให้ใช้กล้อง\nกด 🔒 ที่แถบที่อยู่ด้านบน → อนุญาต \"กล้อง\" แล้วลองใหม่"
+            : "เปิดกล้องไม่ได้ (" + (name || err) + ")\nปิดแอปอื่นที่ใช้กล้องอยู่ แล้วลองใหม่");
+    });
+}
+
+function switchLiveCamera() {
+    liveCamFacing = liveCamFacing === "user" ? "environment" : "user";
+    try { localStorage.setItem(isCheckinInput_(liveCamInput) ? "chabaa_cam_checkin" : "chabaa_cam_photo", liveCamFacing); } catch (e) {}
+    startLiveCamera_();
+}
+
+function takeLivePhoto() {
+    const v = document.getElementById("liveCamVideo");
+    if (liveCamBusy || !liveCamStream || !v.videoWidth) return;
+    liveCamBusy = true;
+    const flash = document.getElementById("liveCamFlash");
+    flash.classList.add("on");
+    setTimeout(function () { flash.classList.remove("on"); }, 150);
+
+    const c = document.createElement("canvas");
+    c.width = v.videoWidth;
+    c.height = v.videoHeight;
+    c.getContext("2d").drawImage(v, 0, 0, c.width, c.height);
+    c.toBlob(function (blob) {
+        liveCamBusy = false;
+        if (!blob) { showAppAlert("ถ่ายรูปไม่สำเร็จ ลองใหม่อีกครั้ง"); return; }
+        const inp = liveCamInput;
+        const file = new File([blob], "camera_" + Date.now() + ".jpg", { type: "image/jpeg", lastModified: Date.now() });
+        closeLiveCamera();
+        deliverPhotoToInput_(inp, file);
+    }, "image/jpeg", 0.9);
+}
+
+// ส่งรูปเข้า onchange เดิมของปุ่มนั้น (handleFileSelect / handleMultipleFileSelect) — ไม่แก้ฟังก์ชันเดิม
+function deliverPhotoToInput_(inp, file) {
+    if (!inp) return;
+    try {
+        const dt = new DataTransfer();
+        dt.items.add(file);
+        inp.files = dt.files;
+        inp.dispatchEvent(new Event("change", { bubbles: true }));
+    } catch (e) {
+        const fake = { files: [file], value: "" };
+        if (typeof inp.onchange === "function") inp.onchange.call(fake, { target: fake });
+    }
+}
+
+// ทางสำรอง: กล้องในแอปเปิดไม่ได้ → เปิดกล้องของเครื่อง (ใส่ capture เพื่อให้เปิดกล้อง ไม่ใช่แกลเลอรี)
+function useDeviceCameraFallback() {
+    const inp = liveCamInput;
+    const facing = liveCamFacing;
+    closeLiveCamera();
+    if (!inp) return;
+    inp.setAttribute("accept", "image/*");
+    inp.setAttribute("capture", facing === "user" ? "user" : "environment");
+    inp.dataset.allowNative = "1";
+    inp.click();
+}
+
+document.addEventListener("visibilitychange", function () {
+    if (document.visibilityState === "hidden" && document.getElementById("liveCamModal").classList.contains("open")) closeLiveCamera();
+});
+</script>
+</body>
+</html>
