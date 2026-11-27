@@ -21,6 +21,7 @@
     <meta property="og:image:height" content="512">
     <meta name="twitter:card" content="summary">
     <meta name="twitter:image" content="https://kanokpornp-del.github.io/chabaa-checkin/icon-512.png">
+    
     <meta name="mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-title" content="CHABAA">
@@ -1337,6 +1338,30 @@ select:focus{
 
 </div>
 
+<!-- 🆕 (27 พ.ย.) ไปร้านอื่น (นอกแพลน) → เลือกเหตุผล + ร้าน -->
+<div id="offPlanModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10001;">
+    <div style="background: #fff; padding: 24px; border-radius: 14px; width: min(380px, calc(100% - 32px)); max-height: 90vh; overflow: auto; box-sizing: border-box;">
+        <h3 style="margin-top: 0;">🔄 ไปร้านอื่น (นอกแพลน)</h3>
+        <label style="font-weight: bold;">1. เหตุผลที่ไปร้านอื่น</label>
+        <select id="offplan-reason" style="width: 100%; padding: 10px; margin: 6px 0 4px;" onchange="document.getElementById('offplan-other').style.display = this.value === 'อื่นๆ' ? 'block' : 'none';">
+            <option value="">-- กรุณาเลือกเหตุผล --</option>
+            <option value="เซลล์ให้ไปช่วยร้านอื่น">เซลล์ให้ไปช่วยร้านอื่น</option>
+            <option value="หัวหน้าให้ไปร้านอื่น">หัวหน้าให้ไปร้านอื่น</option>
+            <option value="ร้านตามแพลนปิด/เข้าไม่ได้">ร้านตามแพลนปิด/เข้าไม่ได้</option>
+            <option value="สลับร้านกับเพื่อน">สลับร้านกับเพื่อน</option>
+            <option value="อื่นๆ">อื่นๆ (พิมพ์ระบุ)</option>
+        </select>
+        <input type="text" id="offplan-other" placeholder="พิมพ์เหตุผล" maxlength="120" style="display: none; width: 100%; padding: 10px; box-sizing: border-box; margin-bottom: 4px;">
+        <label style="font-weight: bold; display: block; margin-top: 12px;">2. ร้านที่จะไป</label>
+        <input type="text" id="offplan-search" placeholder="🔍 พิมพ์ค้นหาชื่อร้าน" oninput="filterOffPlanShops_(this.value)" style="width: 100%; padding: 10px; box-sizing: border-box; margin: 6px 0;">
+        <select id="offplan-shop" size="7" style="width: 100%; padding: 6px;"></select>
+        <div style="display: flex; gap: 10px; margin-top: 15px;">
+            <button type="button" style="margin-top: 0; background-color: #95a5a6;" onclick="closeOffPlanModal()">ยกเลิก</button>
+            <button type="button" style="margin-top: 0; background-color: #e67e22;" onclick="confirmOffPlan()">ยืนยัน</button>
+        </div>
+    </div>
+</div>
+
 <div id="cannotWorkModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10001;">
     <div style="background: #fff; padding: 28px; border-radius: 14px; width: min(360px, calc(100% - 40px)); box-sizing: border-box;">
         <h3 style="margin-top: 0;">เลือกเหตุผลที่ไม่สามารถทำงานได้</h3>
@@ -1780,25 +1805,15 @@ function submitPin() {
                 skuMakro: result.skuMakro || [],          // รายการสินค้าจาก Sheet "SKUMakro"
                 skuTT: result.skuTT || [],                // รายการสินค้าจาก Sheet "SKUTT"
                 skuAll: result.skuAll || [],              // รายการสินค้าจาก Sheet "SKUALL" (ร้านที่ Channel ไม่ตรง Makro/TT)
-                pending: result.pending || []             // 🆕 งานค้างวันนี้ (เช็คอินแล้ว ยังไม่ส่ง)
+                pending: result.pending || [],            // 🆕 งานค้างวันนี้ (เช็คอินแล้ว ยังไม่ส่ง)
+                planShops: result.planShops || result.shops || [], // 🆕 ร้านตามแพลนวันนี้ (ชีต Users คอลัมน์ D)
+                planDay: result.planDay || "",
+                allShops: result.allShops || result.shops || []    // 🆕 ร้านทั้งหมด (ใช้ตอนไปร้านอื่น)
             };
+            offPlanInfo = null;
             document.getElementById("pin-status-msg").innerText = "";
             document.getElementById("emp-name").innerText = currentUser.name;
-            const shopSelect = document.getElementById("selected-shop");
-            shopSelect.innerHTML = "";
-            if (currentUser.shops.length > 0) {
-                currentUser.shops.forEach(function(shopName) {
-                    const opt = document.createElement('option');
-                    opt.value = shopName;
-                    opt.textContent = shopName; // ใช้ textContent แทน innerHTML string เพื่อกัน HTML/สคริปต์แปลกปลอมจากชื่อร้าน
-                    shopSelect.appendChild(opt);
-                });
-            } else {
-                const opt = document.createElement('option');
-                opt.value = "";
-                opt.textContent = "-- ไม่พบข้อมูลร้านค้า --";
-                shopSelect.appendChild(opt);
-            }
+            renderShopSelect_(); // 🆕 แสดงเฉพาะร้านตามแพลนวันนี้ + ตัวเลือก "ไปร้านอื่น"
             document.getElementById("login-section").style.display = "none";
             document.getElementById("shop-select-section").style.display = "block";
             renderPendingList();
@@ -1812,9 +1827,117 @@ function submitPin() {
     }).verifyUserFromPin(pinValue);
 }
 
+// ===========================
+// 🆕 (27 พ.ย.) ร้านตามแพลนวันนี้ / ไปร้านอื่น (นอกแพลน) + เหตุผล
+// ===========================
+let offPlanInfo = null;      // { shop, reason } เมื่อเลือกไปร้านนอกแพลน
+let shopSelectPrev_ = "";
+const OFFPLAN_VALUE_ = "__OFFPLAN__";
+
+function isPlanShop_(shop) {
+    return !!(currentUser && (currentUser.planShops || []).indexOf(shop) !== -1);
+}
+
+function renderShopSelect_() {
+    const sel = document.getElementById("selected-shop");
+    if (!sel || !currentUser) return;
+    sel.innerHTML = "";
+    const plan = currentUser.planShops || [];
+    const og = document.createElement("optgroup");
+    og.label = "⭐ ร้านตามแพลน" + (currentUser.planDay ? " " + currentUser.planDay : "วันนี้");
+    if (plan.length) {
+        plan.forEach(function (shop) {
+            const o = document.createElement("option");
+            o.value = shop; o.textContent = shop;
+            og.appendChild(o);
+        });
+    } else {
+        const o = document.createElement("option");
+        o.value = ""; o.textContent = "— วันนี้ไม่มีร้านตามแพลน —"; o.disabled = true;
+        og.appendChild(o);
+    }
+    sel.appendChild(og);
+    if (offPlanInfo) {
+        const og2 = document.createElement("optgroup");
+        og2.label = "🔄 นอกแพลน";
+        const o = document.createElement("option");
+        o.value = offPlanInfo.shop; o.textContent = offPlanInfo.shop + " (" + offPlanInfo.reason + ")";
+        og2.appendChild(o);
+        sel.appendChild(og2);
+    }
+    const other = document.createElement("option");
+    other.value = OFFPLAN_VALUE_; other.textContent = "➕ ไปร้านอื่น (นอกแพลน)…";
+    sel.appendChild(other);
+    sel.value = offPlanInfo ? offPlanInfo.shop : (plan[0] || "");
+    shopSelectPrev_ = sel.value;
+    sel.onchange = function () {
+        if (sel.value === OFFPLAN_VALUE_) { sel.value = shopSelectPrev_; openOffPlanModal(); return; }
+        if (offPlanInfo && sel.value !== offPlanInfo.shop) { offPlanInfo = null; renderShopSelect_(); return; }
+        shopSelectPrev_ = sel.value;
+    };
+}
+
+function openOffPlanModal() {
+    document.getElementById("offplan-reason").value = "";
+    document.getElementById("offplan-other").value = "";
+    document.getElementById("offplan-other").style.display = "none";
+    document.getElementById("offplan-search").value = "";
+    filterOffPlanShops_("");
+    document.getElementById("offPlanModal").style.display = "flex";
+}
+
+function closeOffPlanModal() {
+    document.getElementById("offPlanModal").style.display = "none";
+}
+
+// รายชื่อร้าน: ร้านของฉัน (วันอื่น) ขึ้นก่อน แล้วตามด้วยร้านทั้งหมด
+function filterOffPlanShops_(q) {
+    const box = document.getElementById("offplan-shop");
+    const key = String(q || "").toLowerCase().replace(/\s+/g, "");
+    const plan = currentUser.planShops || [];
+    const mine = (currentUser.shops || []).filter(function (s) { return plan.indexOf(s) === -1; });
+    const rest = (currentUser.allShops || []).filter(function (s) { return plan.indexOf(s) === -1 && mine.indexOf(s) === -1; });
+    const hit = function (s) { return !key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1; };
+    box.innerHTML = "";
+    [["ร้านของฉัน (วันอื่น)", mine], ["ร้านทั้งหมด", rest]].forEach(function (g) {
+        const list = g[1].filter(hit);
+        if (!list.length) return;
+        const og = document.createElement("optgroup");
+        og.label = g[0];
+        list.forEach(function (s) { const o = document.createElement("option"); o.value = s; o.textContent = s; og.appendChild(o); });
+        box.appendChild(og);
+    });
+    if (!box.options.length) {
+        const o = document.createElement("option"); o.disabled = true; o.textContent = "ไม่พบร้านที่ค้นหา"; box.appendChild(o);
+    }
+}
+
+function confirmOffPlan() {
+    let reason = document.getElementById("offplan-reason").value;
+    if (!reason) { showAppAlert("กรุณาเลือกเหตุผลที่ไปร้านอื่น"); return; }
+    if (reason === "อื่นๆ") {
+        const t = document.getElementById("offplan-other").value.trim();
+        if (!t) { showAppAlert("กรุณาพิมพ์เหตุผล"); return; }
+        reason = "อื่นๆ: " + t;
+    }
+    const shop = document.getElementById("offplan-shop").value;
+    if (!shop) { showAppAlert("กรุณาเลือกร้านที่จะไป"); return; }
+    offPlanInfo = { shop: shop, reason: reason };
+    closeOffPlanModal();
+    renderShopSelect_();
+}
+
+// ส่งไปกับแบบฟอร์ม: ร้านนี้ตามแพลนไหม + เหตุผล
+function planFieldsFor_(shop) {
+    if (isPlanShop_(shop)) return { planStatus: "ตามแพลน", offPlanReason: "" };
+    let reason = (offPlanInfo && offPlanInfo.shop === shop) ? offPlanInfo.reason : "";
+    if (!reason && currentCheckin) { try { reason = localStorage.getItem("chabaa_offplan_" + currentCheckin.id) || ""; } catch (e) {} }
+    return { planStatus: "นอกแพลน", offPlanReason: reason };
+}
+
 function goToCheckinSection() {
     const selectedShop = document.getElementById("selected-shop").value;
-    if (!selectedShop) { showAppAlert("กรุณาเลือกร้านค้าปฏิบัติงาน"); return; }
+    if (!selectedShop || selectedShop === OFFPLAN_VALUE_) { showAppAlert("กรุณาเลือกร้านค้าปฏิบัติงาน"); return; }
     document.getElementById("display-selected-shop").innerText = selectedShop;
     document.getElementById("shop-select-section").style.display = "none";
     document.getElementById("checkin-submit-btn").style.display = "none";
@@ -1845,6 +1968,7 @@ function goToQuestionPage() {
         hideLoading();
         btn.disabled = false;
         currentCheckin = { id: res.id, shop: selectedShop, timeText: res.timeText };
+        if (offPlanInfo && offPlanInfo.shop === selectedShop) { try { localStorage.setItem("chabaa_offplan_" + res.id, offPlanInfo.reason); } catch (e) {} }
         if (currentUser) {
             currentUser.pending = (currentUser.pending || []).filter(function (p) { return p.id !== res.id; });
             currentUser.pending.unshift({ id: res.id, shop: selectedShop, timeText: res.timeText, photoUrl: res.photoUrl });
@@ -2291,6 +2415,8 @@ function showLoading(msg,ok){
 }
 function hideLoading(){document.getElementById('loadingPopup').style.display='none';}
 function resetSurveyOnly(){
+ offPlanInfo = null;                       // 🆕 ส่งเสร็จ → กลับไปที่ร้านตามแพลน
+ if (currentUser) renderShopSelect_();
  document.getElementById('page3').classList.remove('active');
  document.getElementById('page1').classList.add('active');
  document.getElementById('checkin-section').style.display='none';
@@ -2387,6 +2513,9 @@ async function submitForm() {
         username: currentUser ? currentUser.username : "",
         name: currentUser ? currentUser.name : "",
         shop: document.getElementById("selected-shop").value,
+        // 🆕 (27 พ.ย.) ตามแพลน / นอกแพลน + เหตุผล
+        planStatus: planFieldsFor_(document.getElementById("selected-shop").value).planStatus,
+        offPlanReason: planFieldsFor_(document.getElementById("selected-shop").value).offPlanReason,
         // 🆕 มีเช็คอินบน server แล้ว → ส่งแค่ ID (ไม่ส่งรูปซ้ำ) / ถ้าบันทึกล่วงหน้าไม่สำเร็จ → ส่งรูปแบบเดิม
         checkinId: currentCheckin ? currentCheckin.id : "",
         checkinPhoto: currentCheckin ? "" : getImageSrc("photo1"),
