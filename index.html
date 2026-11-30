@@ -2894,11 +2894,12 @@ if (document.readyState === 'loading') {
             <button type="button" style="background-color:#3498db;" onclick="useDeviceCameraFallback()">📷 เปิดกล้องของเครื่องแทน</button>
         </div>
     </div>
-    <div class="lc-hint">ถ่ายจากกล้องเท่านั้น · กด 🔄 เพื่อสลับกล้องหน้า/หลัง</div>
+    <div class="lc-hint" id="liveCamHint">ถ่ายจากกล้องเท่านั้น · กด 🔄 เพื่อสลับกล้องหน้า/หลัง</div>
     <div class="lc-bottom">
         <button type="button" class="lc-side" id="liveCamSwitch" onclick="switchLiveCamera()" aria-label="สลับกล้อง">🔄</button>
         <button type="button" id="liveCamShutter" onclick="takeLivePhoto()" aria-label="ถ่ายรูป"></button>
-        <button type="button" class="lc-side" disabled aria-hidden="true"></button>
+        <!-- 🆕 (30 พ.ย.) ข้อ 1-5 เลือกรูปจากคลังภาพได้ (เช็คอินยังบังคับกล้องสดเหมือนเดิม) -->
+        <button type="button" class="lc-side" id="liveCamGallery" onclick="pickFromGallery()" aria-label="เลือกจากคลังภาพ" disabled>🖼️</button>
     </div>
 </div>
 
@@ -2916,6 +2917,22 @@ document.addEventListener("click", function (ev) {
     openLiveCamera(inp);
 }, true);
 
+// 🆕 (30 พ.ย.) ปุ่มเพิ่มรูปข้อ 1-5 → เลือกจากคลังภาพได้ด้วย
+function isGalleryAllowed_(inp) {
+    return /handleMultipleFileSelect\(this,\s*[1-5]\)/.test(String((inp && inp.getAttribute("onchange")) || ""));
+}
+
+function pickFromGallery() {
+    const inp = liveCamInput;
+    if (!inp || !isGalleryAllowed_(inp)) return;
+    closeLiveCamera();
+    inp.removeAttribute("capture");           // ไม่บังคับกล้อง → เปิดคลังภาพได้
+    inp.setAttribute("accept", "image/*");
+    inp.setAttribute("multiple", "");         // เลือกได้หลายรูปพร้อมกัน (ระบบตัดตามจำนวนสูงสุดของข้อนั้นเอง)
+    inp.dataset.allowNative = "1";
+    inp.click();
+}
+
 function isCheckinInput_(inp) {
     return String(inp.getAttribute("onchange") || "").indexOf("photo1") !== -1;
 }
@@ -2927,6 +2944,13 @@ function openLiveCamera(inp) {
     try { saved = localStorage.getItem(checkin ? "chabaa_cam_checkin" : "chabaa_cam_photo"); } catch (e) {}
     liveCamFacing = saved || (checkin ? "user" : "environment");   // เช็คอิน = กล้องหน้า (ถ่ายตัวเองกับหน้าร้าน)
     document.getElementById("liveCamTitle").textContent = checkin ? "📷 ถ่ายรูปเช็คอิน" : "📷 ถ่ายรูป";
+    const gallery = isGalleryAllowed_(inp);
+    const gb = document.getElementById("liveCamGallery");
+    gb.disabled = !gallery;
+    gb.style.visibility = gallery ? "visible" : "hidden";
+    document.getElementById("liveCamHint").textContent = gallery
+        ? "ถ่ายรูป หรือกด 🖼️ เพื่อเลือกจากคลังภาพ · 🔄 สลับกล้องหน้า/หลัง"
+        : "ถ่ายจากกล้องเท่านั้น · กด 🔄 เพื่อสลับกล้องหน้า/หลัง";
     document.getElementById("liveCamError").style.display = "none";
     document.getElementById("liveCamModal").classList.add("open");
     startLiveCamera_();
