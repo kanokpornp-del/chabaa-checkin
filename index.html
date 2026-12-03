@@ -488,6 +488,9 @@ select:focus{
     width: 100%; font-size: 13px !important; padding: 6px 4px !important; height: 34px; margin: 0 !important; min-height: 0;
 }
 
+/* 🆕 เลขเวอร์ชันแอป มุมขวาล่างของกล่อง */
+.app-version { text-align: right; font-size: 11px; color: #9aa7b8; margin-top: 14px; letter-spacing: .3px; user-select: none; }
+
 /* 🆕 ซ่อนข้อ 7-13 (พื้นที่พิเศษ) ด้วย CSS — ซ่อนทันทีไม่ต้องรอ JavaScript
    อยากเปิดกลับ: ลบ 1 บรรทัดนี้ + ตั้ง SPECIAL_AREA_ENABLED_ = true ในสคริปต์ด้านล่าง */
 .special-area-block { display: none !important; }
@@ -1336,6 +1339,8 @@ select:focus{
         <div id="mw-list"></div>
     </div>
 
+    <!-- 🆕 (3 ธ.ค.) เลขเวอร์ชันแอป มุมขวาล่าง (แก้ที่ APP_VERSION ด้านล่าง) -->
+    <div class="app-version" id="app-version"></div>
 </div>
 
 <!-- 🆕 (27 พ.ย.) ไปร้านอื่น (นอกแพลน) → เลือกเหตุผล + ร้าน -->
@@ -2904,6 +2909,20 @@ if (document.readyState === 'loading') {
 </div>
 
 <script>
+// =============================================================================================
+// 🆕 เวอร์ชันแอป — ทุกครั้งที่อัปไฟล์ใหม่ขึ้น GitHub ให้เพิ่มเลขตรงนี้ (เช่น 2.1 → 2.2) แล้วแก้วันที่
+//    เปิดแอปแล้วดูมุมขวาล่าง ถ้าเลขยังเป็นของเก่า = มือถือยังค้างเวอร์ชันเก่า (ปิดแอปแล้วเปิดใหม่)
+// =============================================================================================
+const APP_VERSION = "27.11";
+const APP_VERSION_DATE = "03/12/2026";
+(function showAppVersion_() {
+    const run = function () {
+        const el = document.getElementById("app-version");
+        if (el) el.textContent = "V." + APP_VERSION;
+    };
+    if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", run); else run();
+})();
+
 const LIVE_CAMERA_ONLY = true;
 let liveCamInput = null, liveCamStream = null, liveCamFacing = "environment", liveCamBusy = false;
 
