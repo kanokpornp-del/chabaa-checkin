@@ -1348,7 +1348,7 @@ select:focus{
     <div style="background: #fff; padding: 24px; border-radius: 14px; width: min(380px, calc(100% - 32px)); max-height: 90vh; overflow: auto; box-sizing: border-box;">
         <h3 style="margin-top: 0;">🔄 ไปร้านอื่น (นอกแพลน)</h3>
         <label style="font-weight: bold;">1. เหตุผลที่ไปร้านอื่น</label>
-        <select id="offplan-reason" style="width: 100%; padding: 10px; margin: 6px 0 4px;" onchange="document.getElementById('offplan-other').style.display = this.value === 'อื่นๆ' ? 'block' : 'none';">
+        <select id="offplan-reason" style="width: 100%; padding: 10px; margin: 6px 0 4px;" onchange="document.getElementById('offplan-other').style.display = this.value === 'อื่นๆ' ? 'block' : 'none'; onOffPlanReasonChange_();">
             <option value="">-- กรุณาเลือกเหตุผล --</option>
             <option value="เซลล์ใช้ให้ไปร้านอื่นแทน">เซลล์ใช้ให้ไปร้านอื่นแทน</option>
             <option value="หัวหน้าใช้ไปร้านอื่นแทน">หัวหน้าใช้ไปร้านอื่นแทน</option>
@@ -1356,10 +1356,13 @@ select:focus{
             <option value="ติดงานร้านค้าอื่น">ติดงานร้านค้าอื่น</option>
             <option value="นับสต๊อค">นับสต๊อค</option>
             <option value="ร้านนอกแพลน">ร้านนอกแพลน</option>
+            <option value="ร้านนอก coverage">ร้านนอก coverage</option>
         </select>
         <input type="text" id="offplan-other" placeholder="พิมพ์เหตุผล" maxlength="120" style="display: none; width: 100%; padding: 10px; box-sizing: border-box; margin-bottom: 4px;">
+        <div id="offplan-shop-wrap">
         <label style="font-weight: bold; display: block; margin-top: 12px;">2. ร้านที่จะไป</label>
         <select id="offplan-shop" style="width: 100%; padding: 10px; margin: 6px 0 4px;"></select>
+        </div>
         <div style="display: flex; gap: 10px; margin-top: 15px;">
             <button type="button" style="margin-top: 0; background-color: #95a5a6;" onclick="closeOffPlanModal()">ยกเลิก</button>
             <button type="button" style="margin-top: 0; background-color: #e67e22;" onclick="confirmOffPlan()">ยืนยัน</button>
@@ -1848,6 +1851,7 @@ function renderShopSelect_() {
     og.label = "⭐ ร้านตามแพลน" + (currentUser.planDay ? " " + currentUser.planDay : "วันนี้");
     if (plan.length) {
         plan.forEach(function (shop) {
+            if (offPlanInfo && offPlanInfo.shop === shop) return;   // 🆕 (7 ธ.ค.) ร้านนี้ไปโชว์ในกลุ่ม 🔄 พร้อมเหตุผลแทน
             const o = document.createElement("option");
             o.value = shop; o.textContent = shop;
             og.appendChild(o);
@@ -1862,7 +1866,7 @@ function renderShopSelect_() {
         const og2 = document.createElement("optgroup");
         og2.label = "🔄 นอกแพลน";
         const o = document.createElement("option");
-        o.value = offPlanInfo.shop; o.textContent = offPlanInfo.shop + " (" + offPlanInfo.reason + ")";
+        o.value = offPlanInfo.shop; o.textContent = offPlanInfo.shop === offPlanInfo.reason ? offPlanInfo.shop : offPlanInfo.shop + " (" + offPlanInfo.reason + ")";
         og2.appendChild(o);
         sel.appendChild(og2);
     }
@@ -1882,31 +1886,43 @@ function openOffPlanModal() {
     document.getElementById("offplan-reason").value = "";
     document.getElementById("offplan-other").value = "";
     document.getElementById("offplan-other").style.display = "none";
-    filterOffPlanShops_("");
+    onOffPlanReasonChange_();
     document.getElementById("offPlanModal").style.display = "flex";
+}
+
+// 🆕 (7 ธ.ค.) เหตุผลพิเศษ
+const OFFPLAN_COVERAGE_ALL_REASON_ = "ติดงานร้านค้าอื่น";   // → โชว์ร้าน coverage ทั้งหมดของ User
+const OFFPLAN_NO_COVERAGE_REASON_ = "ร้านนอก coverage";     // → ไม่ต้องเลือกร้าน
+function onOffPlanReasonChange_() {
+    const r = document.getElementById("offplan-reason").value;
+    document.getElementById("offplan-shop-wrap").style.display = (r === OFFPLAN_NO_COVERAGE_REASON_) ? "none" : "block";
+    filterOffPlanShops_("");
 }
 
 function closeOffPlanModal() {
     document.getElementById("offPlanModal").style.display = "none";
 }
 
-// รายชื่อร้าน: ร้านของฉัน (วันอื่น) ขึ้นก่อน แล้วตามด้วยร้านทั้งหมด
+// รายชื่อร้าน: ร้านของฉันในแพลนเดือนนี้ (ไม่รวมร้านตามแพลนวันนี้)
 function filterOffPlanShops_(q) {
     const box = document.getElementById("offplan-shop");
     const key = String(q || "").toLowerCase().replace(/\s+/g, "");
     const plan = currentUser.planShops || [];
     // เฉพาะร้านภายใต้ User ตัวเอง (ไม่รวมร้านตามแพลนวันนี้)
-    const mine = (currentUser.allShops || currentUser.shops || []).filter(function (s) { return plan.indexOf(s) === -1; });
+    let base = currentUser.allShops || currentUser.shops || [];
+    // 🆕 (7 ธ.ค.) "ติดงานร้านค้าอื่น" → ร้าน coverage ทั้งหมดของ User (ชีต Users + แพลนเดือนนี้)
+    if (document.getElementById("offplan-reason").value === OFFPLAN_COVERAGE_ALL_REASON_) {
+        const seen = {}; base = [];
+        (currentUser.shops || []).concat(currentUser.allShops || []).forEach(function (s) { if (s && !seen[s]) { seen[s] = true; base.push(s); } });
+        base.sort();
+    }
+    // 🆕 (7 ธ.ค.) "ติดงานร้านค้าอื่น" → รวมร้านตามแพลนวันนี้ด้วย (เช่น แพลน 2 ร้าน อยู่ร้านที่ 1 ทั้งวัน ไม่ได้เข้าร้านที่ 2)
+    const keepPlan = document.getElementById("offplan-reason").value === OFFPLAN_COVERAGE_ALL_REASON_;
+    const mine = base.filter(function (s) { return keepPlan || plan.indexOf(s) === -1; });
     const hit = function (s) { return !key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1; };
     box.innerHTML = '<option value="">-- กรุณาเลือกร้าน --</option>';
-    [["ร้านของฉัน (วันอื่น)", mine]].forEach(function (g) {
-        const list = g[1].filter(hit);
-        if (!list.length) return;
-        const og = document.createElement("optgroup");
-        og.label = g[0];
-        list.forEach(function (s) { const o = document.createElement("option"); o.value = s; o.textContent = s; og.appendChild(o); });
-        box.appendChild(og);
-    });
+    // (3 ธ.ค.) เอาหัวข้อกลุ่ม "ร้านของฉัน (วันอื่น)" ออก — แสดงรายชื่อร้านตรงๆ
+    mine.filter(hit).forEach(function (s) { const o = document.createElement("option"); o.value = s; o.textContent = s; box.appendChild(o); });
     if (box.options.length === 1) {
         const o = document.createElement("option"); o.disabled = true; o.textContent = "— ไม่มีร้านอื่นในแพลนเดือนนี้ —"; box.appendChild(o);
     }
@@ -1921,7 +1937,8 @@ function confirmOffPlan() {
         if (!t) { showAppAlert("กรุณาพิมพ์เหตุผล"); return; }
         reason = "อื่นๆ: " + t;
     }
-    const shop = document.getElementById("offplan-shop").value;
+    // 🆕 (7 ธ.ค.) ร้านนอก coverage → ไม่ต้องเลือกร้าน บันทึกชื่อร้านเป็น "ร้านนอก coverage"
+    const shop = (reason === OFFPLAN_NO_COVERAGE_REASON_) ? OFFPLAN_NO_COVERAGE_REASON_ : document.getElementById("offplan-shop").value;
     if (!shop) { showAppAlert("กรุณาเลือกร้านที่จะไป"); return; }
     offPlanInfo = { shop: shop, reason: reason };
     closeOffPlanModal();
@@ -1930,9 +1947,10 @@ function confirmOffPlan() {
 
 // ส่งไปกับแบบฟอร์ม: ร้านนี้ตามแพลนไหม + เหตุผล
 function planFieldsFor_(shop) {
-    if (isPlanShop_(shop)) return { planStatus: "ตามแพลน", offPlanReason: "" };
     let reason = (offPlanInfo && offPlanInfo.shop === shop) ? offPlanInfo.reason : "";
     if (!reason && currentCheckin) { try { reason = localStorage.getItem("chabaa_offplan_" + currentCheckin.id) || ""; } catch (e) {} }
+    // 🆕 (7 ธ.ค.) ร้านตามแพลน + เลือก "ติดงานร้านค้าอื่น" → สถานะตามแพลน แต่เก็บเหตุผลไว้ (DB จะนับร้านแพลนที่เหลือเป็นแจ้งทำงานไม่ได้)
+    if (isPlanShop_(shop)) return { planStatus: "ตามแพลน", offPlanReason: reason };
     return { planStatus: "นอกแพลน", offPlanReason: reason };
 }
 
