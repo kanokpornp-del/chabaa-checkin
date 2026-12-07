@@ -1917,7 +1917,8 @@ function filterOffPlanShops_(q) {
         base.sort();
     }
     // 🆕 (7 ธ.ค.) "ติดงานร้านค้าอื่น" → รวมร้านตามแพลนวันนี้ด้วย (เช่น แพลน 2 ร้าน อยู่ร้านที่ 1 ทั้งวัน ไม่ได้เข้าร้านที่ 2)
-    const keepPlan = document.getElementById("offplan-reason").value === OFFPLAN_COVERAGE_ALL_REASON_;
+    //    (7 ธ.ค.) "นับสต๊อค" ก็รวมร้านตามแพลนวันนี้ด้วย (อยู่นับสต๊อคร้านเดิม ไม่ได้เข้าร้านที่ 2)
+    const keepPlan = ["ติดงานร้านค้าอื่น", "นับสต๊อค"].indexOf(document.getElementById("offplan-reason").value) !== -1;
     const mine = base.filter(function (s) { return keepPlan || plan.indexOf(s) === -1; });
     const hit = function (s) { return !key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1; };
     box.innerHTML = '<option value="">-- กรุณาเลือกร้าน --</option>';
@@ -1943,6 +1944,8 @@ function confirmOffPlan() {
     offPlanInfo = { shop: shop, reason: reason };
     closeOffPlanModal();
     renderShopSelect_();
+    // 🆕 (7 ธ.ค.) ร้านนอก coverage → ไม่ต้องเลือกร้าน ไปหน้าเช็คอินต่อเลย
+    if (reason === OFFPLAN_NO_COVERAGE_REASON_) goToCheckinSection();
 }
 
 // ส่งไปกับแบบฟอร์ม: ร้านนี้ตามแพลนไหม + เหตุผล
