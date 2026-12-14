@@ -571,6 +571,7 @@ select:focus{
                 <p><strong>ชื่อพนักงาน:</strong> <span id="emp-name">-</span></p>
                 <div class="form-group" style="margin-top: 10px; margin-bottom: 5px;">
                     <label style="color: #2c3e50;"><strong>เลือกร้านค้าปฏิบัติงาน:</strong></label>
+                    <input type="text" id="sup-shop-search" placeholder="🔍 พิมพ์ค้นหาร้าน..." autocomplete="off" style="display: none; margin-bottom: 6px;">
                     <select id="selected-shop"></select>
                 </div>
             </div>
@@ -1812,9 +1813,12 @@ function submitPin() {
                 pending: result.pending || [],            // 🆕 งานค้างวันนี้ (เช็คอินแล้ว ยังไม่ส่ง)
                 planShops: result.planShops || result.shops || [], // 🆕 ร้านตามแพลนวันนี้ (ชีต Users คอลัมน์ D)
                 planDay: result.planDay || "",
-                allShops: result.allShops || result.shops || []    // 🆕 ร้านทั้งหมด (ใช้ตอนไปร้านอื่น)
+                allShops: result.allShops || result.shops || [],   // 🆕 ร้านทั้งหมด (ใช้ตอนไปร้านอื่น)
+                isSup: !!result.isSup,                              // 🆕 (14 ธ.ค.) ซุป → ร้านทั้งหมดในเขต
+                supZone: result.supZone || ""
             };
             offPlanInfo = null;
+            if (document.getElementById("sup-shop-search")) document.getElementById("sup-shop-search").value = "";
             document.getElementById("pin-status-msg").innerText = "";
             document.getElementById("emp-name").innerText = currentUser.name;
             renderShopSelect_(); // 🆕 แสดงเฉพาะร้านตามแพลนวันนี้ + ตัวเลือก "ไปร้านอื่น"
@@ -1838,6 +1842,37 @@ let offPlanInfo = null;      // { shop, reason } เมื่อเลือก�
 let shopSelectPrev_ = "";
 const OFFPLAN_VALUE_ = "__OFFPLAN__";
 
+// 🆕 (14 ธ.ค.) ซุป: ไม่มีแพลนรายวัน → เลือกจากร้านทั้งหมดในเขต (มีช่องค้นหา) ไม่มีตัวเลือก "ไปร้านอื่น"
+function renderSupShopSelect_() {
+    const sel = document.getElementById("selected-shop");
+    const box = document.getElementById("sup-shop-search");
+    const key = String((box && box.value) || "").toLowerCase().replace(/\s+/g, "");
+    const prev = sel.value;
+    const all = currentUser.planShops || [];
+    const list = all.filter(function (s) { return !key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1; });
+    sel.innerHTML = "";
+    const ph = document.createElement("option");
+    ph.value = ""; ph.textContent = "-- กรุณาเลือกร้าน --";
+    sel.appendChild(ph);
+    const og = document.createElement("optgroup");
+    og.label = "📍 ร้านค้าในเขต " + (currentUser.supZone || "") + " (" + list.length + "/" + all.length + " ร้าน)";
+    list.forEach(function (shop) {
+        const o = document.createElement("option");
+        o.value = shop; o.textContent = shop;
+        og.appendChild(o);
+    });
+    if (!list.length) {
+        const o = document.createElement("option");
+        o.value = ""; o.textContent = "— ไม่พบร้านที่ค้นหา —"; o.disabled = true;
+        og.appendChild(o);
+    }
+    sel.appendChild(og);
+    sel.value = list.indexOf(prev) !== -1 ? prev : (list.length === 1 ? list[0] : "");
+    shopSelectPrev_ = sel.value;
+    sel.onchange = function () { shopSelectPrev_ = sel.value; };
+    if (box && !box.dataset.bound) { box.dataset.bound = "1"; box.addEventListener("input", function () { if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
+}
+
 function isPlanShop_(shop) {
     return !!(currentUser && (currentUser.planShops || []).indexOf(shop) !== -1);
 }
@@ -1845,6 +1880,9 @@ function isPlanShop_(shop) {
 function renderShopSelect_() {
     const sel = document.getElementById("selected-shop");
     if (!sel || !currentUser) return;
+    const supSearch = document.getElementById("sup-shop-search");
+    if (supSearch) supSearch.style.display = currentUser.isSup ? "block" : "none";
+    if (currentUser.isSup) { renderSupShopSelect_(); return; }   // 🆕 (14 ธ.ค.) ซุป
     sel.innerHTML = "";
     const plan = currentUser.planShops || [];
     const og = document.createElement("optgroup");
@@ -1953,6 +1991,7 @@ function planFieldsFor_(shop) {
     let reason = (offPlanInfo && offPlanInfo.shop === shop) ? offPlanInfo.reason : "";
     if (!reason && currentCheckin) { try { reason = localStorage.getItem("chabaa_offplan_" + currentCheckin.id) || ""; } catch (e) {} }
     // 🆕 (7 ธ.ค.) ร้านตามแพลน + เลือก "ติดงานร้านค้าอื่น" → สถานะตามแพลน แต่เก็บเหตุผลไว้ (DB จะนับร้านแพลนที่เหลือเป็นแจ้งทำงานไม่ได้)
+    if (currentUser && currentUser.isSup) return { planStatus: "ซุป (ตามเขต)", offPlanReason: "" };   // 🆕 (14 ธ.ค.)
     if (isPlanShop_(shop)) return { planStatus: "ตามแพลน", offPlanReason: reason };
     return { planStatus: "นอกแพลน", offPlanReason: reason };
 }
