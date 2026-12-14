@@ -1380,7 +1380,7 @@ select:focus{
     <div style="background: #fff; padding: 24px; border-radius: 14px; width: min(380px, calc(100% - 32px)); max-height: 90vh; overflow: auto; box-sizing: border-box;">
         <h3 style="margin-top: 0;">➕ เพิ่มร้านค้าใหม่ (เขต <span id="addstore-zone">-</span>)</h3>
         <label style="font-weight: bold;">1. Account (Chanal)</label>
-        <select id="addstore-chanal" style="width: 100%; padding: 10px; margin: 6px 0 4px;"></select>
+        <select id="addstore-chanal" onchange="onAddStoreNameInput_()" style="width: 100%; padding: 10px; margin: 6px 0 4px;"></select>
         <label style="font-weight: bold; display: block; margin-top: 12px;">2. ชื่อร้านค้า</label>
         <input type="text" id="addstore-name" maxlength="120" placeholder="เช่น Big C บางนา" oninput="onAddStoreNameInput_()" style="width: 100%; padding: 10px; box-sizing: border-box; margin: 6px 0 4px;">
         <div id="addstore-hint" style="font-size: 13px; min-height: 18px;"></div>
@@ -1929,8 +1929,30 @@ function renderSupShopSelect_() {
     if (!fil.dataset.bound) { fil.dataset.bound = "1"; fil.addEventListener("change", function () { box.value = ""; if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
 }
 
+// ชื่อ Account/แบรนด์ที่ตัดออกตอนเทียบร้านซ้ำ ("บางนา" = "Big C บางนา" เมื่อเลือก Account Big c)
+const STORE_BRAND_WORDS_ = ["bigcextra", "bigc", "บิ๊กซี", "makro", "แม็คโคร", "แมคโคร", "lotuss", "lotus", "โลตัส", "tops", "top", "ท็อปส์", "ท๊อปส์",
+    "foodland", "ฟู้ดแลนด์", "gourmetmarket", "gourmet", "themall", "villa", "วิลล่า", "ufm", "cfw", "gowholesale", "tmr", "tms", "rimping", "ริมปิง", "deartummy"];
 function supStoreKey_(s) {
     return String(s || "").toLowerCase().replace(/[\s\-_.,()\[\]'"’`/]+/g, "");
+}
+function supCoreKey_(s, chanal) {
+    let k = supStoreKey_(s).replace(/สาขา/g, "");
+    const words = [supStoreKey_(chanal)].concat(STORE_BRAND_WORDS_).filter(String).sort(function (a, b) { return b.length - a.length; });
+    let changed = true;
+    while (changed) {
+        changed = false;
+        for (let i = 0; i < words.length; i++) if (k.indexOf(words[i]) === 0 && k.length > words[i].length) { k = k.slice(words[i].length); changed = true; break; }
+    }
+    return k.replace(/^ร้าน/, "");
+}
+// ร้านเดิมที่ซ้ำ: ชื่อเหมือนกันทั้งชื่อ หรือ Account เดียวกันและชื่อเหมือนกันเมื่อตัดชื่อ Account ออก
+function supFindDup_(name, chanal) {
+    const key = supStoreKey_(name), core = supCoreKey_(name, chanal);
+    if (!key) return "";
+    return (currentUser.planShops || []).filter(function (s) {
+        const c = supChanalOf_(s);
+        return supStoreKey_(s) === key || (supStoreKey_(c) === supStoreKey_(chanal) && supCoreKey_(s, c) === core);
+    })[0] || "";
 }
 
 function openAddStoreModal() {
@@ -1954,9 +1976,8 @@ function closeAddStoreModal() {
 // เตือนทันทีถ้าชื่อซ้ำกับร้านที่มีอยู่ในเขต
 function onAddStoreNameInput_() {
     const name = document.getElementById("addstore-name").value;
-    const key = supStoreKey_(name);
     const hint = document.getElementById("addstore-hint");
-    const dup = key ? (currentUser.planShops || []).filter(function (s) { return supStoreKey_(s) === key; })[0] : "";
+    const dup = supFindDup_(name, document.getElementById("addstore-chanal").value);
     if (dup) { hint.style.color = "#e74c3c"; hint.innerText = "⚠️ มีร้านนี้อยู่แล้ว: " + dup + " (" + supChanalOf_(dup) + ") — กดยกเลิกแล้วเลือกจากรายการได้เลย"; }
     else { hint.style.color = "#7f8c8d"; hint.innerText = ""; }
     return !dup;
@@ -1979,8 +2000,7 @@ function saveNewSupStore() {
     if (!chanal) { showAppAlert("กรุณาเลือก Chanal ก่อน"); return; }
     if (name.length < 2) { showAppAlert("กรุณาพิมพ์ชื่อร้านค้า"); return; }
     if (!onAddStoreNameInput_()) {
-        const key = supStoreKey_(name);
-        const dup = (currentUser.planShops || []).filter(function (s) { return supStoreKey_(s) === key; })[0];
+        const dup = supFindDup_(name, chanal);
         closeAddStoreModal(); selectSupShop_(dup);
         showAppAlert("มีร้านนี้ในรายการแล้ว เลือกร้าน \"" + dup + "\" ให้แล้ว");
         return;
