@@ -1978,7 +1978,7 @@ function onAddStoreNameInput_() {
     const name = document.getElementById("addstore-name").value;
     const hint = document.getElementById("addstore-hint");
     const dup = supFindDup_(name, document.getElementById("addstore-chanal").value);
-    if (dup) { hint.style.color = "#e74c3c"; hint.innerText = "⚠️ มีร้านนี้อยู่แล้ว: " + dup + " (" + supChanalOf_(dup) + ") — กดยกเลิกแล้วเลือกจากรายการได้เลย"; }
+    if (dup) { hint.style.color = "#e74c3c"; hint.innerText = "❌ ไม่สามารถเพิ่มได้ มีร้านนี้อยู่แล้ว: " + dup + " (" + supChanalOf_(dup) + ")"; }
     else { hint.style.color = "#7f8c8d"; hint.innerText = ""; }
     return !dup;
 }
@@ -1994,6 +1994,12 @@ function selectSupShop_(shop) {
     shopSelectPrev_ = shop;
 }
 
+// ❌ ร้านซ้ำ → แจ้งว่าเพิ่มไม่ได้ กดตกลงแล้วเลือกร้านเดิมให้เลย (ไม่ต้องค้นหาเอง)
+function supDupAlert_(shop) {
+    showAppAlert("❌ ไม่สามารถเพิ่มร้านค้าได้\nเนื่องจากมีร้านค้านี้อยู่แล้ว\n\n🏪 " + shop + " (" + supChanalOf_(shop) + ")\n\nกดตกลงเพื่อเลือกร้านนี้")
+        .then(function () { selectSupShop_(shop); });
+}
+
 function saveNewSupStore() {
     const chanal = document.getElementById("addstore-chanal").value;
     const name = document.getElementById("addstore-name").value.replace(/\s+/g, " ").trim();
@@ -2001,8 +2007,8 @@ function saveNewSupStore() {
     if (name.length < 2) { showAppAlert("กรุณาพิมพ์ชื่อร้านค้า"); return; }
     if (!onAddStoreNameInput_()) {
         const dup = supFindDup_(name, chanal);
-        closeAddStoreModal(); selectSupShop_(dup);
-        showAppAlert("มีร้านนี้ในรายการแล้ว เลือกร้าน \"" + dup + "\" ให้แล้ว");
+        closeAddStoreModal();
+        supDupAlert_(dup);
         return;
     }
     const btn = document.getElementById("addstore-save-btn");
@@ -2019,8 +2025,9 @@ function saveNewSupStore() {
             }
             currentUser.shopChannels[shop] = r.chanal || chanal;
             closeAddStoreModal();
+            if (!r.success) { supDupAlert_(shop); return; }
             selectSupShop_(shop);
-            showAppAlert(r.success ? "✅ เพิ่มร้าน \"" + shop + "\" แล้ว" : "มีร้านนี้ในรายการแล้ว เลือกร้าน \"" + shop + "\" ให้แล้ว");
+            showAppAlert("✅ เพิ่มร้าน \"" + shop + "\" แล้ว");
         } else {
             showAppAlert((r && r.message) || "เพิ่มร้านไม่สำเร็จ");
         }
