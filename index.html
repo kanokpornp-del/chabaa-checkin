@@ -573,10 +573,10 @@ select:focus{
                     <label style="color: #2c3e50;"><strong>เลือกร้านค้าปฏิบัติงาน:</strong></label>
                     <div id="sup-shop-tools" style="display: none;">
                         <select id="sup-chanal-filter" style="margin-bottom: 6px;"></select>
-                        <input type="text" id="sup-shop-search" placeholder="🔍 พิมพ์ค้นหาร้าน..." autocomplete="off" style="margin-bottom: 6px;">
+                        <input type="text" id="sup-shop-search" placeholder="🔍 พิมพ์ค้นหาร้านใน Account นี้..." autocomplete="off" style="margin-bottom: 6px;">
                     </div>
                     <select id="selected-shop"></select>
-                    <button type="button" id="sup-add-store-btn" style="display: none; background-color: #8e44ad; margin-top: 8px;" onclick="openAddStoreModal()">➕ ไม่มีร้านในรายการ? เพิ่มร้านค้าใหม่</button>
+                    <button type="button" id="sup-add-store-btn" style="display: none; background-color: #8e44ad; margin-top: 8px;" onclick="openAddStoreModal()">➕ เพิ่มร้านค้าใหม่</button>
                 </div>
             </div>
             <button type="button" style="background-color: #2ecc71;" onclick="goToCheckinSection()">ถัดไป</button>
@@ -1379,7 +1379,7 @@ select:focus{
 <div id="addStoreModal" style="display: none; position: fixed; inset: 0; background: rgba(0, 0, 0, 0.45); align-items: center; justify-content: center; z-index: 10001;">
     <div style="background: #fff; padding: 24px; border-radius: 14px; width: min(380px, calc(100% - 32px)); max-height: 90vh; overflow: auto; box-sizing: border-box;">
         <h3 style="margin-top: 0;">➕ เพิ่มร้านค้าใหม่ (เขต <span id="addstore-zone">-</span>)</h3>
-        <label style="font-weight: bold;">1. Chanal</label>
+        <label style="font-weight: bold;">1. Account (Chanal)</label>
         <select id="addstore-chanal" style="width: 100%; padding: 10px; margin: 6px 0 4px;"></select>
         <label style="font-weight: bold; display: block; margin-top: 12px;">2. ชื่อร้านค้า</label>
         <input type="text" id="addstore-name" maxlength="120" placeholder="เช่น Big C บางนา" oninput="onAddStoreNameInput_()" style="width: 100%; padding: 10px; box-sizing: border-box; margin: 6px 0 4px;">
@@ -1871,54 +1871,62 @@ function supChanalOf_(shop) {
     return String((currentUser.shopChannels || {})[shop] || "").trim() || "ไม่ระบุ";
 }
 
+const ADDSTORE_VALUE_ = "__ADDSTORE__";
+
+// ขั้นที่ 1 เลือก Account (Chanal) → ขั้นที่ 2 เลือกร้านของ Account นั้นในเขต (ท้ายรายการมี "➕ เพิ่มร้านค้าใหม่")
 function renderSupShopSelect_() {
     const sel = document.getElementById("selected-shop");
     const box = document.getElementById("sup-shop-search");
     const fil = document.getElementById("sup-chanal-filter");
+    const addBtn = document.getElementById("sup-add-store-btn");
     const all = currentUser.planShops || [];
-    // ตัวกรอง Chanal (เฉพาะ Chanal ที่มีในเขตนี้)
+    // Account ทั้งหมด (ที่มีร้านในเขต + ทุก Chanal ใน Master_Store เผื่อเพิ่มร้านใหม่)
     const chanals = [];
-    all.forEach(function (s) { const c = supChanalOf_(s); if (chanals.indexOf(c) === -1) chanals.push(c); });
+    all.map(supChanalOf_).concat(currentUser.supChanals || []).forEach(function (c) { if (c && chanals.indexOf(c) === -1) chanals.push(c); });
     chanals.sort(function (a, b) { return a.localeCompare(b, "th"); });
     const curCh = fil.value;
     fil.innerHTML = "";
-    [["", "🏷️ ทุก Chanal (" + all.length + " ร้าน)"]].concat(chanals.map(function (c) {
-        return [c, "🏷️ " + c + " (" + all.filter(function (s) { return supChanalOf_(s) === c; }).length + " ร้าน)"];
+    [["", "-- 1. เลือก Account (Chanal) --"]].concat(chanals.map(function (c) {
+        return [c, c + " (" + all.filter(function (s) { return supChanalOf_(s) === c; }).length + " ร้าน)"];
     })).forEach(function (x) { const o = document.createElement("option"); o.value = x[0]; o.textContent = x[1]; fil.appendChild(o); });
     fil.value = chanals.indexOf(curCh) !== -1 ? curCh : "";
-
-    const key = String((box && box.value) || "").toLowerCase().replace(/\s+/g, "");
     const ch = fil.value;
-    const prev = sel.value;
-    const list = all.filter(function (s) {
-        return (!ch || supChanalOf_(s) === ch) && (!key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1);
-    });
+
+    box.style.display = ch ? "block" : "none";
+    if (addBtn) addBtn.style.display = ch ? "block" : "none";
     sel.innerHTML = "";
-    const ph = document.createElement("option");
-    ph.value = ""; ph.textContent = "-- เลือกร้าน (เขต " + (currentUser.supZone || "") + " · " + list.length + " ร้าน) --";
-    sel.appendChild(ph);
-    const groups = {};
-    list.forEach(function (s) { const c = supChanalOf_(s); (groups[c] = groups[c] || []).push(s); });
-    Object.keys(groups).sort(function (a, b) { return a.localeCompare(b, "th"); }).forEach(function (c) {
-        const og = document.createElement("optgroup");
-        og.label = "🏷️ " + c;
-        groups[c].forEach(function (shop) {
-            const o = document.createElement("option");
-            o.value = shop; o.textContent = shop + "  ·  " + c;
-            og.appendChild(o);
-        });
-        sel.appendChild(og);
-    });
-    if (!list.length) {
+    if (!ch) {
         const o = document.createElement("option");
-        o.value = ""; o.textContent = "— ไม่พบร้าน กด ➕ เพิ่มร้านค้าใหม่ —"; o.disabled = true;
-        sel.appendChild(o);
+        o.value = ""; o.textContent = "-- 2. เลือกร้านค้า (เลือก Account ก่อน) --";
+        sel.appendChild(o); sel.disabled = true; shopSelectPrev_ = "";
+    } else {
+        sel.disabled = false;
+        const key = String(box.value || "").toLowerCase().replace(/\s+/g, "");
+        const prev = sel.value;
+        const list = all.filter(function (s) {
+            return supChanalOf_(s) === ch && (!key || s.toLowerCase().replace(/\s+/g, "").indexOf(key) !== -1);
+        });
+        const ph = document.createElement("option");
+        ph.value = ""; ph.textContent = "-- 2. เลือกร้าน " + ch + " (เขต " + (currentUser.supZone || "") + " · " + list.length + " ร้าน) --";
+        sel.appendChild(ph);
+        list.forEach(function (shop) { const o = document.createElement("option"); o.value = shop; o.textContent = shop; sel.appendChild(o); });
+        if (!list.length) {
+            const o = document.createElement("option");
+            o.value = ""; o.textContent = "— ยังไม่มีร้าน " + ch + " ในเขตนี้ —"; o.disabled = true;
+            sel.appendChild(o);
+        }
+        const add = document.createElement("option");
+        add.value = ADDSTORE_VALUE_; add.textContent = "➕ ไม่มีร้านที่ต้องการ? เพิ่มร้าน " + ch + " ใหม่…";
+        sel.appendChild(add);
+        sel.value = list.indexOf(prev) !== -1 ? prev : (list.length === 1 ? list[0] : "");
+        shopSelectPrev_ = sel.value;
     }
-    sel.value = list.indexOf(prev) !== -1 ? prev : (list.length === 1 ? list[0] : "");
-    shopSelectPrev_ = sel.value;
-    sel.onchange = function () { shopSelectPrev_ = sel.value; };
-    if (box && !box.dataset.bound) { box.dataset.bound = "1"; box.addEventListener("input", function () { if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
-    if (fil && !fil.dataset.bound) { fil.dataset.bound = "1"; fil.addEventListener("change", function () { if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
+    sel.onchange = function () {
+        if (sel.value === ADDSTORE_VALUE_) { sel.value = shopSelectPrev_; openAddStoreModal(); return; }
+        shopSelectPrev_ = sel.value;
+    };
+    if (!box.dataset.bound) { box.dataset.bound = "1"; box.addEventListener("input", function () { if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
+    if (!fil.dataset.bound) { fil.dataset.bound = "1"; fil.addEventListener("change", function () { box.value = ""; if (currentUser && currentUser.isSup) renderSupShopSelect_(); }); }
 }
 
 function supStoreKey_(s) {
@@ -1927,10 +1935,12 @@ function supStoreKey_(s) {
 
 function openAddStoreModal() {
     const chSel = document.getElementById("addstore-chanal");
-    chSel.innerHTML = '<option value="">-- 1. เลือก Chanal --</option>';
-    (currentUser.supChanals || []).forEach(function (c) { const o = document.createElement("option"); o.value = c; o.textContent = c; chSel.appendChild(o); });
+    chSel.innerHTML = '<option value="">-- 1. เลือก Account (Chanal) --</option>';
     const f = document.getElementById("sup-chanal-filter").value;
-    chSel.value = (currentUser.supChanals || []).indexOf(f) !== -1 ? f : "";
+    const opts = (currentUser.supChanals || []).slice();
+    if (f && opts.indexOf(f) === -1) opts.push(f);
+    opts.forEach(function (c) { const o = document.createElement("option"); o.value = c; o.textContent = c; chSel.appendChild(o); });
+    chSel.value = f || "";
     document.getElementById("addstore-name").value = document.getElementById("sup-shop-search").value || "";
     document.getElementById("addstore-zone").innerText = currentUser.supZone || "-";
     onAddStoreNameInput_();
@@ -1954,7 +1964,10 @@ function onAddStoreNameInput_() {
 
 function selectSupShop_(shop) {
     document.getElementById("sup-shop-search").value = "";
-    document.getElementById("sup-chanal-filter").value = "";
+    const fil = document.getElementById("sup-chanal-filter");
+    const c = supChanalOf_(shop);
+    if (!Array.from(fil.options).some(function (o) { return o.value === c; })) { const o = document.createElement("option"); o.value = c; fil.appendChild(o); }
+    fil.value = c;
     renderSupShopSelect_();
     document.getElementById("selected-shop").value = shop;
     shopSelectPrev_ = shop;
@@ -2007,7 +2020,8 @@ function renderShopSelect_() {
     const supTools = document.getElementById("sup-shop-tools"), supAdd = document.getElementById("sup-add-store-btn");
     if (supTools) supTools.style.display = currentUser.isSup ? "block" : "none";
     if (supAdd) supAdd.style.display = currentUser.isSup ? "block" : "none";
-    if (currentUser.isSup) { renderSupShopSelect_(); return; }   // 🆕 (14 ธ.ค.) ซุป
+    if (currentUser.isSup) { renderSupShopSelect_(); return; }
+    sel.disabled = false;   // 🆕 (14 ธ.ค.) ซุป
     sel.innerHTML = "";
     const plan = currentUser.planShops || [];
     const og = document.createElement("optgroup");
